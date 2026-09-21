@@ -1,0 +1,166 @@
+
+        .container {
+            width: 100%;
+            
+            background: white;
+
+            padding: 30px;
+
+            border-radius: 12px;
+
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.10);
+        }
+
+        h2 {
+            text-align: center;
+            margin-top: 0;
+            margin-bottom: 3px;
+        }
+
+        .description {
+            text-align: center;
+            color: #666;
+            font-size: 14px;
+
+            margin-bottom: 25px;
+        }
+
+
+        label {
+            display: block;
+
+            margin-bottom: 7px;
+
+            font-weight: bold;
+        }
+
+        input {
+            width: 100%;
+
+            padding: 11px;
+
+            border: 1px solid #ccc;
+
+            border-radius: 6px;
+
+            font-size: 15px;
+        }
+
+        input:focus {
+            outline: none;
+
+            border-color: #4CAF50;
+        }
+
+        .message {
+            padding: 12px;
+
+            margin-bottom: 20px;
+
+            border-radius: 6px;
+
+            text-align: center;
+
+            font-size: 14px;
+        }
+
+        .success {
+            background: #dff5e3;
+            color: #176b2c;
+            border: 1px solid #b8e0c0;
+        }
+
+        .error {
+            background: #fde2e2;
+            color: #9b1c1c;
+            border: 1px solid #f5bcbc;
+        }
+
+        .buttons {
+            display: flex;
+
+            gap: 10px;
+
+            margin-top: 25px;
+        }
+
+        .btn {
+            flex: 1;
+
+            padding: 11px;
+
+            border: none;
+
+            border-radius: 6px;
+
+            text-align: center;
+
+            text-decoration: none;
+
+            font-size: 15px;
+
+            cursor: pointer;
+        }
+
+        .save-btn {
+            background: #28a745;
+            color: white;
+        }
+
+        .save-btn:hover {
+            background: #218838;
+        }
+
+        .cancel-btn {
+            background: #ddd;
+            color: #333;
+        }
+
+        .cancel-btn:hover {
+            background: #ccc;
+        }
+
+
+     
+        .container {
+            display: inline-block;
+            gap: 20px; 
+
+        }
+
+
+               .info {
+            margin-bottom: 15px;
+        }
+        .info strong {
+            display: inline-block;
+            width: 120px;
+        }
+        .buttons {
+            text-align: center;
+            margin-top: 20px;
+        }
+        .buttons a {
+            display: inline-block;
+            padding: 10px 15px;
+            margin: 5px;
+            background: #007bff;
+            color: white;
+            text-decoration: none;
+            border-radius: 5px;
+        }
+        .buttons a:hover {
+            background: #0056b3;
+        }
+@media(min-width:769px) and (max-width:1441px){
+    .content {
+    margin-left: 260px;
+    width: calc(100% - 260px);
+    padding: 10px;
+}
+.container {
+    width: 100%;
+    padding: 30px 30px 20px 10px;
+    box-sizing: border-box;
+}
+}

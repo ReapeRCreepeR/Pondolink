@@ -1,0 +1,189 @@
+/* =========================
+   MAIN LAYOUT
+========================= */
+
+.main-wrapper {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.sidebar {
+    flex: 0 0 24%;
+    width: 24%;
+    box-sizing: border-box;
+}
+
+.content {
+    flex: 1;
+    min-width: 0;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+
+/* =========================
+   CONTAINER
+========================= */
+
+.container {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+
+/* =========================
+   TABLE
+========================= */
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    border: 1px solid #eee;
+    padding: 8px;
+    text-align: left;
+}
+
+th {
+    background: #007bff;
+}
+
+
+/* =========================
+   BACK BUTTON
+========================= */
+
+.action-btn-back {
+    background: #1e3a8a;
+    color: white;
+    border: none;
+    padding: 2.5px 25px;
+    border-radius: 2px;
+    cursor: pointer;
+    font-size: 12px;
+    text-decoration: none;
+    transition: 0.3s;
+}
+
+
+/* =========================
+   BULK DELETE
+========================= */
+
+.btn-bulk-delete {
+    background: #dc3545;
+    color: white;
+    border: none;
+    padding: 10px 15px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+.btn-bulk-delete:hover {
+    background: #a71d2a;
+}
+
+
+/* =========================
+   TABLET
+   501px - 1024px
+========================= */
+
+@media (min-width: 769px) and (max-width: 1025px) {
+
+    .sidebar {
+        flex: 0 0 22%;
+        width: 22%;
+    }
+
+    .content {
+        padding: 15px;
+        min-width: 0;
+    }
+
+    .container {
+        width: 100%;
+        margin: 0;
+        padding: 0;
+    }
+
+    .action-btn-back {
+        margin-left: 24%;
+    }
+
+    .btn-bulk-delete {
+        padding: 5px;
+        width: auto;
+    }
+    .navbar{
+        width: 100%;
+    }
+    .group-box{
+        margin-left: 24%;
+    }
+}
+
+
+
+/* =========================
+   MOBILE
+   320px - 500px
+========================= */
+
+@media (min-width: 320px) and (max-width: 500px) {
+
+    .main-wrapper {
+        display: block;
+    }
+
+    .sidebar {
+        width: 100%;
+    }
+
+    .content {
+        width: 100%;
+        padding: 10px;
+        box-sizing: border-box;
+    }
+
+    .container {
+        width: 100%;
+        margin: 0;
+        padding: 0;
+    }
+
+    .action-btn-back {
+        margin-left: 0;
+    }
+
+    .btn-bulk-delete {
+        padding: 5px;
+        width: auto;
+    }
+
+    .search-box input {
+        width: 60%;
+    }
+
+    .nav-btn {
+        padding: 5px 10px;
+        font-size: 12px;
+    }
+    .navbar{
+        width: 100%;
+    }
+}
+@media (min-width: 501px) and (max-width: 769px) {
+    .navbar{
+        width: 100%;
+    }
+}
+

@@ -1,0 +1,227 @@
+    .container {
+        display: flex;
+        gap: 20px;
+        width: 99%;
+    }
+
+    table {
+        border-collapse: collapse;
+        width: 100%;
+    }
+    .content {
+        flex: 1;
+        padding: 0px ;
+        margin-left: 25%;
+    }
+    .content table {
+        width: 100%;
+        overflow-x: auto;
+    }
+
+    th, td {
+        border: 1px solid #eee;
+        padding: 8px;
+        text-align: left;
+    }
+
+    th {
+        background: #007bff;
+    }
+
+    a.button {
+        background: #28a745;
+        color: white;
+        padding: 5px 10px;
+        text-decoration: none;
+        border-radius: 4px;
+        font-size: 14px;
+    }
+
+    a.button:hover {
+        background: #218838;
+    }
+
+    ul {
+        list-style: none;
+        padding-left: 0;
+        margin: 0;
+    }
+
+    .alert-success {
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        background-color: #d4edda;
+        color: #155724;
+        padding: 15px 25px;
+        border: 1px solid #c3e6cb;
+        border-radius: 8px;
+        font-weight: bold;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        z-index: 10000;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        animation: slideIn 0.5s ease-out;
+    }
+
+    @keyframes slideIn {
+        from { transform: translateX(100%); opacity: 0; }
+        to { transform: translateX(0); opacity: 1; }
+    }
+
+    .close-alert {
+        cursor: pointer;
+        font-size: 20px;
+        margin-left: 10px;
+    }
+
+
+
+
+        .join-container {
+            width: 90%;
+            max-width: 900px;
+            margin: 40px auto;
+        }
+
+        .join-header {
+            margin-bottom: 25px;
+        }
+
+        .join-header h2 {
+            margin: 0 0 8px;
+        }
+
+        .join-header p {
+            margin: 0;
+            color: #666;
+        }
+
+        .request-card {
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+        }
+
+        .member-name {
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 12px;
+        }
+
+        .member-info {
+            margin-bottom: 5px;
+            color: #555;
+        }
+
+        .member-info strong {
+            color: #222;
+        }
+
+        .request-date {
+            margin-top: 12px;
+            color: #777;
+            font-size: 14px;
+        }
+
+        .request-actions {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        .approve-btn,
+        .reject-btn {
+            border: none;
+            padding: 10px 18px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .approve-btn {
+            background: #198754;
+            color: white;
+        }
+
+        .approve-btn:hover {
+            background: #157347;
+        }
+
+        .reject-btn {
+            background: #dc3545;
+            color: white;
+        }
+
+        .reject-btn:hover {
+            background: #bb2d3b;
+        }
+
+        .empty-message {
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            padding: 30px;
+            text-align: center;
+            color: #777;
+        }
+
+        @media (max-width: 600px) {
+
+            .join-container {
+                width: 94%;
+                margin: 25px auto;
+            }
+
+            .request-actions {
+                flex-direction: column;
+            }
+
+            .approve-btn,
+            .reject-btn {
+                width: 100%;
+            }
+
+        }
+
+
+    /*---------------------------------------------480------------------------------------------------------*/
+
+    @media (max-width: 481px) {
+    .content {
+        flex: 1;
+        padding: 9px 0px; 
+        margin-left: 1%;
+    }
+        .container {
+        width: 100%;
+        padding: 10px 10px;
+        margin: auto;
+    }
+
+    .search-box input{
+        margin-left: -68px;
+    }
+    }
+    /*---------------------------------------------768------------------------------------------------------*/
+
+    @media (min-width: 482px) and (max-width: 769px) {
+        .content {
+        flex: 1;
+        padding: 0px 0px; 
+        margin-left: 2%;
+    }
+        .container {
+        display: flex;
+        gap: 20px;
+        width: 99%;
+    }
+
+        .menu-toggle-out {
+        width: 1.7%;
+    }
+    }
+

@@ -1,0 +1,196 @@
+body {
+    width:100%;
+    margin:0;
+    height: 100vh;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    background: linear-gradient(135deg,#3a5fc8,#6a7bff);
+    font-family: Arial, sans-serif;
+}
+* {
+    box-sizing: border-box;
+}
+.container {
+    width: 100%;
+    max-width: 800px;
+    height:80%;
+    perspective: 1000px;
+    margin: 10%;
+
+
+}
+.welcome {
+    font-size: clamp(10px, 4vw, 10px);
+    text-align: center;
+}
+form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.form-row {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+}
+.form-scroll {
+    max-height: 50vh;  
+    overflow-y: auto;
+}
+.form-group {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+}
+select {
+    width: 100%;
+    padding: 10px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+    background: white;
+}
+label {
+    font-size: 14px;
+ 
+    padding-left: 8%;
+}
+.card {
+    width:100%;
+    height:100%;
+    position:relative;
+    transform-style:preserve-3d;
+    transition: transform 0.8s ease-in-out;
+}
+
+.card.flip {
+    transform: rotateY(180deg);
+}
+
+.side {
+    position:absolute;
+    width:100%;
+    height:auto;
+    min-height: 100%;
+    overflow-y: auto;
+    background:white;
+    border-radius:15px;
+    box-shadow:0 15px 40px rgba(0,0,0,0.3);
+    backface-visibility:hidden;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    padding:20px;
+    
+}
+
+.back {
+    transform: rotateY(180deg);
+}
+
+h2 {
+    margin-bottom:20px;
+}
+
+button {
+    padding:12px 20px;
+    margin:10px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+    background:#3a5fc8;
+    color:white;
+    font-weight:bold;
+    width:80%;
+}
+
+input {
+    width:100%;
+    padding:10px;
+    border-radius:6px;
+    margin: 10px 0px;
+    border:1px solid #ccc;
+    
+}
+
+.link {
+    margin-top:10px;
+    font-size:13px;
+    cursor:pointer;
+    color:#3a5fc8;
+}
+.new_account {
+    color:#3a5fc8;
+    cursor:pointer;
+}
+.text {
+    font-size: 14px;
+    color: #333;
+    margin-top: 10px;
+    padding: 50px;
+    text-align: center;
+}
+
+ .options {
+        display: flex;
+        justify-content: space-around;
+        margin-bottom: 20px;
+        padding: 0% 10%;
+    }
+.adminForm, .memberForm {
+    font-size: 14px;
+    color: #333;
+    margin-top: 10px;
+    padding: 30px;
+    text-align: center;
+    border: 1px solid #ccc;
+}
+.error-box {
+    position: absolute;
+    margin-top: -80px;
+    right: 210px;
+    background: #ff4d4d;
+    color: white;
+    padding: 15px 25px;
+    border-radius: 10px;
+    box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+    font-weight: bold;
+    display: none;
+    z-index: 9999;
+    animation: fadeIn 0.4s ease;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-20px);}
+    to { opacity: 1; transform: translateY(0);}
+}
+.pondo {
+    width: 100%;
+    height: auto;
+    background: url('home_img/pondolink.png') no-repeat center center;
+    background-size: contain;
+    padding: 10%;
+}
+.error-msg {
+    color: red;
+    font-weight: bold;
+    font-size: 14px;
+}
+
+.password-match-indicator.match { 
+    color: green; 
+}
+.password-match-indicator.mismatch { 
+    color: red;
+     }
+@media (max-width: 480px) {
+    .error-box {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 90%;
+    box-sizing: border-box;
+    }
+}
