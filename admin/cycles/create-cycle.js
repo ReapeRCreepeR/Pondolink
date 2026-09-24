@@ -257,6 +257,43 @@ memberCount.addEventListener(
         }
 
 
+        /*
+        =========================================
+        REMOVE SLOTS THAT NO LONGER EXIST
+        =========================================
+
+        Example:
+
+        Old count = 10
+        New count = 5
+
+        Automatically remove:
+
+        Slot 6
+        Slot 7
+        Slot 8
+        Slot 9
+        Slot 10
+        */
+
+        const newCount =
+            parseInt(memberCount.value) || 0;
+
+        Object.keys(slotMembers).forEach(
+            function (slot) {
+
+                if (
+                    parseInt(slot) > newCount
+                ) {
+
+                    delete slotMembers[slot];
+
+                }
+
+            }
+        );
+
+
         calculateSahod();
 
         generateSchedule();
@@ -505,6 +542,158 @@ function getMonthlyPayout(
 
 
     return payout;
+
+}
+
+
+/*
+=========================================
+GET ASSIGNED MEMBER
+=========================================
+*/
+
+function getAssignedMember(slotNumber) {
+
+    const memberId =
+        slotMembers[slotNumber];
+
+    if (!memberId) {
+        return null;
+    }
+
+    return members.find(
+        function (member) {
+
+            return member.id === memberId;
+
+        }
+    ) || null;
+
+}
+
+
+/*
+=========================================
+GET NEXT AVAILABLE SLOT
+=========================================
+
+The admin must assign slots in order.
+
+Example:
+
+Slot 1 filled
+Slot 2 empty
+
+Next slot = 2
+*/
+
+function getNextAvailableSlot() {
+
+    const count =
+        parseInt(memberCount.value) || 0;
+
+    for (
+        let i = 1;
+        i <= count;
+        i++
+    ) {
+
+        if (
+            !slotMembers[i]
+        ) {
+
+            return i;
+
+        }
+
+    }
+
+    return null;
+
+}
+
+
+/*
+=========================================
+CHECK IF SLOT CAN BE EDITED
+=========================================
+
+Rules:
+
+Slot 1 can always be edited.
+
+Slot 2 can only be edited if Slot 1
+already has a member.
+
+Slot 3 can only be edited if Slot 2
+already has a member.
+
+And so on.
+*/
+
+function canEditSlot(slotNumber) {
+
+    if (
+        slotNumber === 1
+    ) {
+
+        return true;
+
+    }
+
+
+    return Boolean(
+        slotMembers[slotNumber - 1]
+    );
+
+}
+
+
+/*
+=========================================
+REMOVE SLOT AND EVERYTHING AFTER IT
+=========================================
+
+This keeps the payout order continuous.
+
+Example:
+
+Slot 1 → David
+Slot 2 → Maria
+Slot 3 → Juan
+Slot 4 → Ana
+
+Remove Slot 2
+
+Result:
+
+Slot 1 → David
+Slot 2 → Empty
+Slot 3 → Empty
+Slot 4 → Empty
+
+The admin must assign Slot 2 again
+before continuing.
+*/
+
+function removeSlotAndFollowing(
+    slotNumber
+) {
+
+    const count =
+        parseInt(memberCount.value) || 0;
+
+    for (
+        let i = slotNumber;
+        i <= count;
+        i++
+    ) {
+
+        delete slotMembers[i];
+
+    }
+
+    generateSchedule();
 
 }
 
@@ -846,20 +1035,9 @@ function generateSchedule() {
         =================================
         */
 
-        const assignedMemberId =
-            slotMembers[slotNumber];
-
-
         const assignedMember =
-            members.find(
-                function (member) {
-
-                    return (
-                        member.id ===
-                        assignedMemberId
-                    );
-
-                }
+            getAssignedMember(
+                slotNumber
             );
 
 
@@ -872,37 +1050,91 @@ function generateSchedule() {
         let memberHTML;
 
 
+        /*
+        =================================
+        SLOT HAS MEMBER
+        =================================
+        */
+
         if (
             assignedMember
         ) {
 
             memberHTML = `
-                <span>
-                    ${assignedMember.name}
-                </span>
+                <div class="assigned-member">
 
-                <button
-                    type="button"
-                    class="change-member-btn"
-                    onclick="openMemberModal(${slotNumber})"
-                >
-                    Change
-                </button>
+                    <span>
+                        ${assignedMember.name}
+                    </span>
+
+                    <button
+                        type="button"
+                        class="change-member-btn"
+                        onclick="openMemberModal(${slotNumber})"
+                    >
+                        Change
+                    </button>
+
+                    <button
+                        type="button"
+                        class="remove-member-btn"
+                        onclick="removeSlotAndFollowing(${slotNumber})"
+                    >
+                        Remove
+                    </button>
+
+                </div>
             `;
 
         }
 
+
+        /*
+        =================================
+        SLOT IS EMPTY
+        =================================
+        */
+
         else {
 
-            memberHTML = `
-                <button
-                    type="button"
-                    class="select-member-btn"
-                    onclick="openMemberModal(${slotNumber})"
-                >
-                    Select Member
-                </button>
-            `;
+            /*
+            Only the NEXT slot can be selected.
+            */
+
+            const nextSlot =
+                getNextAvailableSlot();
+
+
+            if (
+                slotNumber === nextSlot
+            ) {
+
+                memberHTML = `
+                    <button
+                        type="button"
+                        class="select-member-btn"
+                        onclick="openMemberModal(${slotNumber})"
+                    >
+                        Select Member
+                    </button>
+                `;
+
+            }
+
+
+            /*
+            FUTURE SLOT
+            */
+
+            else {
+
+                memberHTML = `
+                    <span class="slot-locked">
+                        🔒 Locked
+                    </span>
+                `;
+
+            }
 
         }
 
@@ -957,7 +1189,30 @@ OPEN MEMBER MODAL
 =========================================
 */
 
-function openMemberModal(slotNumber) {
+function openMemberModal(
+    slotNumber
+) {
+
+    /*
+    =====================================
+    PREVENT SKIPPING SLOTS
+    =====================================
+    */
+
+    if (
+        !canEditSlot(slotNumber)
+    ) {
+
+        alert(
+            "Please assign a member to Slot " +
+            (slotNumber - 1) +
+            " first."
+        );
+
+        return;
+
+    }
+
 
     currentSlot =
         slotNumber;
@@ -1052,7 +1307,8 @@ function openMemberModal(slotNumber) {
 
 
             /*
-            Keep existing selection checked.
+            Keep existing selection checked
+            when changing a member.
             */
 
             if (
@@ -1136,7 +1392,9 @@ confirmMemberBtn.addEventListener(
 
 
         /*
-        Save member to current slot
+        =====================================
+        SAVE MEMBER TO CURRENT SLOT
+        =====================================
         */
 
         slotMembers[currentSlot] =
@@ -1146,20 +1404,26 @@ confirmMemberBtn.addEventListener(
 
 
         /*
-        Regenerate table.
-        The selected member remains
-        because slotMembers remembers it.
+        =====================================
+        REGENERATE TABLE
+        =====================================
         */
 
         generateSchedule();
 
 
         /*
-        Close modal
+        =====================================
+        CLOSE MODAL
+        =====================================
         */
 
         memberModal.style.display =
             "none";
+
+
+        currentSlot =
+            null;
 
     }
 );
@@ -1177,6 +1441,9 @@ cancelMemberBtn.addEventListener(
 
         memberModal.style.display =
             "none";
+
+        currentSlot =
+            null;
 
     }
 );
@@ -1199,6 +1466,9 @@ memberModal.addEventListener(
 
             memberModal.style.display =
                 "none";
+
+            currentSlot =
+                null;
 
         }
 
@@ -1402,6 +1672,61 @@ cycleForm.addEventListener(
 
         /*
         =====================================
+        COUNT ASSIGNED MEMBERS
+        =====================================
+        */
+
+        const assignedSlots =
+            Object.keys(slotMembers)
+                .filter(
+                    function(slot) {
+
+                        return (
+                            slotMembers[slot] !== null &&
+                            slotMembers[slot] !== undefined
+                        );
+
+                    }
+                );
+
+
+        const assignedCount =
+            assignedSlots.length;
+
+
+        /*
+        =====================================
+        MEMBER COUNT MUST MATCH
+        ASSIGNED MEMBERS
+        =====================================
+        */
+
+        if (
+            memberValue !== assignedCount
+        ) {
+
+            alert(
+                "You selected " +
+                memberValue +
+                " members, but only " +
+                assignedCount +
+                " member" +
+                (assignedCount === 1 ? "" : "s") +
+                " have been assigned.\n\n" +
+                "Please change the member count to exactly " +
+                assignedCount +
+                " before creating the cycle."
+            );
+
+            memberCount.focus();
+
+            return;
+
+        }
+
+
+        /*
+        =====================================
         SCHEDULE TYPE
         =====================================
         */
@@ -1488,6 +1813,36 @@ cycleForm.addEventListener(
 
         /*
         =====================================
+        CHECK FOR DUPLICATE MEMBERS
+        =====================================
+        */
+
+        const assignedMemberIds =
+            Object.values(slotMembers);
+
+
+        const uniqueMemberIds =
+            new Set(
+                assignedMemberIds
+            );
+
+
+        if (
+            assignedMemberIds.length !==
+            uniqueMemberIds.size
+        ) {
+
+            alert(
+                "A member cannot be assigned to more than one slot."
+            );
+
+            return;
+
+        }
+
+
+        /*
+        =====================================
         EVERYTHING IS VALID
         =====================================
         */
@@ -1498,6 +1853,15 @@ cycleForm.addEventListener(
 
     }
 );
+
+
+/*
+=========================================
+INITIAL SAHOD
+=========================================
+*/
+
+calculateSahod();
 
 
 /*
