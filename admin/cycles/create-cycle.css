@@ -1,0 +1,304 @@
+ 
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 30px 15px;
+            font-family: Arial, sans-serif;
+            background: #f4f4f4;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 700px;
+            margin: 20px auto;
+            padding: 30px;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+        }
+
+        h1 {
+            margin: 0 0 30px;
+            text-align: center;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+        }
+
+        input,
+        select,
+        textarea {
+            width: 100%;
+            padding: 11px;
+            border: 1px solid #ccc;
+            border-radius: 7px;
+            font-size: 15px;
+        }
+
+        input:focus,
+        select:focus,
+        textarea:focus {
+            outline: none;
+            border-color: #555;
+        }
+
+        textarea {
+            min-height: 100px;
+            resize: vertical;
+        }
+
+        .readonly-box {
+            background: #f1f1f1;
+            cursor: not-allowed;
+        }
+
+        .sahod-box {
+            margin-top: 10px;
+            padding: 13px;
+            background: #f1f1f1;
+            border-radius: 7px;
+        }
+
+        .sahod-box strong {
+            font-size: 18px;
+        }
+
+        .info-box {
+            margin-top: 10px;
+            padding: 12px;
+            background: #f8f8f8;
+            border-radius: 7px;
+            color: #555;
+            line-height: 1.5;
+        }
+
+        .custom-box {
+            display: none;
+            margin-top: 10px;
+        }
+
+        .custom-box small {
+            display: block;
+            margin-top: 6px;
+            color: #666;
+        }
+
+        .testing-box {
+            display: none;
+            margin-top: 10px;
+        }
+
+        .testing-box small {
+            display: block;
+            margin-top: 6px;
+            color: #666;
+        }
+
+        .schedule-section {
+            display: none;
+            margin-top: 30px;
+            padding-top: 25px;
+            border-top: 1px solid #ddd;
+        }
+
+        .schedule-section h2 {
+            margin-top: 0;
+        }
+
+        .schedule-table {
+            width: 100%;
+            margin-top: 15px;
+            border-collapse: collapse;
+        }
+
+        .schedule-table th,
+        .schedule-table td {
+            padding: 10px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+
+        .schedule-table th {
+            background: #f0f0f0;
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+            margin-top: 25px;
+        }
+
+        .action-buttons button {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 7px;
+            font-size: 15px;
+            cursor: pointer;
+        }
+
+        .raffle-btn {
+            background: #555;
+            color: white;
+        }
+
+        .create-btn {
+            background: #222;
+            color: white;
+        }
+
+        .back-link {
+            display: block;
+            margin-top: 20px;
+            color: #555;
+            text-align: center;
+            text-decoration: none;
+        }
+
+        .back-link:hover {
+            text-decoration: underline;
+        }
+
+        /* =========================================
+   MEMBER SELECTION
+   ========================================= */
+
+.member-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+
+    background: rgba(0, 0, 0, 0.45);
+
+    align-items: center;
+    justify-content: center;
+
+    padding: 20px;
+
+    z-index: 1000;
+}
+
+.member-modal-content {
+    width: 100%;
+    max-width: 450px;
+
+    background: white;
+
+    padding: 25px;
+
+    border-radius: 12px;
+
+    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.2);
+}
+
+.member-modal-content h2 {
+    margin-top: 0;
+}
+
+#selectedSlotInfo {
+    color: #666;
+    margin-bottom: 20px;
+}
+
+.member-option {
+    display: flex;
+    align-items: center;
+
+    width: 100%;
+
+    padding: 12px;
+
+    margin-bottom: 8px;
+
+    border: 1px solid #ddd;
+    border-radius: 7px;
+
+    cursor: pointer;
+}
+
+.member-option:hover {
+    background: #f5f5f5;
+}
+
+.member-option input {
+    width: auto;
+    margin-right: 10px;
+}
+
+.member-modal-buttons {
+    display: flex;
+    gap: 10px;
+
+    margin-top: 20px;
+}
+
+.member-modal-buttons button {
+    flex: 1;
+
+    padding: 11px;
+
+    border: none;
+    border-radius: 7px;
+
+    cursor: pointer;
+}
+
+#cancelMemberBtn {
+    background: #ddd;
+}
+
+#confirmMemberBtn {
+    background: #222;
+    color: white;
+}
+
+.select-member-btn {
+    padding: 7px 12px;
+
+    border: none;
+    border-radius: 6px;
+
+    background: #555;
+    color: white;
+
+    cursor: pointer;
+}
+
+.select-member-btn:hover {
+    background: #333;
+}
+
+.change-member-btn {
+    margin-left: 8px;
+
+    padding: 5px 9px;
+
+    border: none;
+    border-radius: 5px;
+
+    background: #ddd;
+
+    cursor: pointer;
+}
+
+        @media (max-width: 600px) {
+
+            .container {
+                padding: 20px;
+            }
+
+            .action-buttons {
+                flex-direction: column;
+            }
+        }
+    
