@@ -1,3 +1,6 @@
+.main-wrapper{
+    display: block  ;
+}
 .content {
         margin-left: 250px;
         justify-content: center;

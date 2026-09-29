@@ -193,7 +193,7 @@ if (isset($_SESSION['toast'])) {
 
             <!-- MAIN CONTENT -->
             <main class="content">
-                <a class="action-btn-back" href="member-count.php" >⬅️Back</a>
+                
 
 
     <?php if ($msg): ?>
@@ -203,6 +203,7 @@ if (isset($_SESSION['toast'])) {
     <?php endif; ?>
 
 <div class="container">
+    <a class="action-btn-back" href="member-count.php" >⬅️Back</a>
     <!-- Pending Members Box -->
     <div class="group-box group-pending">
                <h2>Delete Member Page</h2>

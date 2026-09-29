@@ -1,24 +1,3 @@
- 
-        * {
-            box-sizing: border-box;
-        }
-
-        body {
-            margin: 0;
-            padding: 30px 15px;
-            font-family: Arial, sans-serif;
-            background: #f4f4f4;
-        }
-
-        .container {
-            width: 100%;
-            max-width: 700px;
-            margin: 20px auto;
-            padding: 30px;
-            background: white;
-            border-radius: 12px;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
-        }
 
         h1 {
             margin: 0 0 30px;
@@ -289,6 +268,24 @@
     background: #ddd;
 
     cursor: pointer;
+}
+.member-counter{
+    display: flex;
+    gap: 7px;
+}
+.member-counter button{
+    border-radius: 10px;
+    border: none;
+    background-color: #73aeed;
+}
+
+.group-box {
+    margin-left: 24%;
+    width: 76%;
+    box-sizing: border-box;
+}
+.action-btn-back{
+    margin-left: 24%;
 }
 
         @media (max-width: 600px) {

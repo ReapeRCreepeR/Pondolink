@@ -3,25 +3,28 @@
 ========================= */
 
 .main-wrapper {
-    display: flex;
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
 }
 
 .sidebar {
-    flex: 0 0 24%;
+    position: fixed;
+    top: 0;
+    left: 0;
     width: 24%;
+    height: 100vh;
     box-sizing: border-box;
 }
 
 .content {
-    flex: 1;
+
     min-width: 0;
-    padding: 20px;
     box-sizing: border-box;
 }
-
+.controls{
+    display: block;
+}
 
 /* =========================
    CONTAINER
@@ -97,7 +100,7 @@ th {
    501px - 1024px
 ========================= */
 
-@media (min-width: 769px) and (max-width: 1025px) {
+@media (min-width: 769px) and (max-width: 1441px) {
 
     .sidebar {
         flex: 0 0 22%;
@@ -185,5 +188,6 @@ th {
     .navbar{
         width: 100%;
     }
+
 }
 

@@ -72,44 +72,6 @@ const confirmMemberBtn =
     document.getElementById("confirmMemberBtn");
 
 
-/*
-=========================================
-TEMPORARY MEMBERS
-=========================================
-
-These are temporary members for testing.
-
-Later, these will come from MySQL.
-*/
-
-const members = [
-
-    {
-        id: 1,
-        name: "Juan Dela Cruz"
-    },
-
-    {
-        id: 2,
-        name: "Maria Santos"
-    },
-
-    {
-        id: 3,
-        name: "Pedro Reyes"
-    },
-
-    {
-        id: 4,
-        name: "Ana Garcia"
-    },
-
-    {
-        id: 5,
-        name: "David Pereyra"
-    }
-
-];
 
 
 /*
@@ -675,23 +637,14 @@ Slot 4 → Empty
 The admin must assign Slot 2 again
 before continuing.
 */
+function removeSlotAndFollowing(slotNumber) {
 
-function removeSlotAndFollowing(
-    slotNumber
-) {
+    /*
+    Remove ONLY this slot.
+    Keep all other assigned members.
+    */
 
-    const count =
-        parseInt(memberCount.value) || 0;
-
-    for (
-        let i = slotNumber;
-        i <= count;
-        i++
-    ) {
-
-        delete slotMembers[i];
-
-    }
+    delete slotMembers[slotNumber];
 
     generateSchedule();
 
@@ -1259,7 +1212,7 @@ function openMemberModal(
     =====================================
     */
 
-    members.forEach(
+    (
         function(member) {
 
             /*
@@ -1871,3 +1824,64 @@ INITIAL SAHOD
 */
 
 calculateSahod();
+
+const decreaseMember =
+    document.getElementById("decreaseMember");
+
+const increaseMember =
+    document.getElementById("increaseMember");
+
+
+increaseMember.addEventListener("click", function () {
+
+    let count =
+        parseInt(memberCount.value) || 1;
+
+    if (count < 10) {
+
+        memberCount.value =
+            count + 1;
+
+        generateSchedule();
+
+    }
+
+});
+
+
+decreaseMember.addEventListener("click", function () {
+
+    let count =
+        parseInt(memberCount.value) || 1;
+
+    if (count > 1) {
+
+        memberCount.value =
+            count - 1;
+
+        /*
+        Remove only slots beyond
+        the new member count.
+        */
+
+        Object.keys(slotMembers).forEach(
+            function (slot) {
+
+                if (
+                    parseInt(slot) >
+                    parseInt(memberCount.value)
+                ) {
+
+                    delete slotMembers[slot];
+
+                }
+
+            }
+        );
+
+        generateSchedule();
+
+    }
+
+});
+

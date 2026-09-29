@@ -29,7 +29,7 @@
             <!--<button class="dropdown-btn">▼</button>-->
 
             <!-- Logout button -->
-            <form action="logout.php" method="post" style="display:inline;">
+            <form action="/OnlinePaluwaganSystem/logout.php" method="post" style="display:inline;">
                 <button type="submit" class="logout-btn">Logout</button>
             </form>
 

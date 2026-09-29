@@ -7,8 +7,33 @@ if (!isset($_SESSION['admin_id'])) {
     header("Location: ../../admin_login.php");
     exit();
 }
-?>
 
+require_once "../db.php";
+
+$adminId = $_SESSION['admin_id'];
+
+// Get members belonging to this admin's group
+$stmt = $conn->prepare("
+    SELECT id, fullname
+    FROM member_log
+    WHERE group_id = ?
+    ORDER BY id ASC
+");
+
+$stmt->bind_param("i", $adminId);
+$stmt->execute();
+
+$result = $stmt->get_result();
+
+$members = [];
+
+while ($row = $result->fetch_assoc()) {
+    $members[] = [
+        "id" => (int)$row["id"],
+        "name" => $row["fullname"]
+    ];
+}
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -99,27 +124,34 @@ if (!isset($_SESSION['admin_id'])) {
 
         <!-- Member Count -->
         <div class="form-group">
+            <div class="member-counter">
 
-            <label for="member_count">
-                Member Count
-            </label>
+    <input
+        type="number"
+        id="member_count"
+        name="member_count"
+        value="1"
+        min="1"
+        max="10"
+        readonly
+    >
+    <button type="button" id="decreaseMember">
+        −
+    </button>
 
-            <input
-                type="number"
-                id="member_count"
-                name="member_count"
-                min="1"
-                max="10"
-                step="1"
-                inputmode="numeric"
-                placeholder="Maximum of 10 members"
-            >
+
+    <button type="button" id="increaseMember">
+        +
+    </button>
+
+</div>
 
             <div class="info-box">
                 Maximum of <strong>10 members</strong> for the free
                 Paluwagan system.
             </div>
 
+            
         </div>
 
 
@@ -355,7 +387,9 @@ if (!isset($_SESSION['admin_id'])) {
 
 </div>
 
-
+<script>
+const members = <?php echo json_encode($members); ?>;
+</script>
     <script src="create-cycle.js" defer></script>
 
 </body>

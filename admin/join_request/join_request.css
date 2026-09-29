@@ -1,5 +1,5 @@
+
     .container {
-        display: flex;
         gap: 20px;
         width: 99%;
     }
@@ -215,13 +215,15 @@
         margin-left: 2%;
     }
         .container {
-        display: flex;
         gap: 20px;
         width: 99%;
     }
 
         .menu-toggle-out {
         width: 1.7%;
+    }
+    .navbar{
+        width: 100%;
     }
     }
 
