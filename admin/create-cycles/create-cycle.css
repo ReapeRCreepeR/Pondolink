@@ -281,14 +281,16 @@
 
 .group-box {
     margin-left: 24%;
-    width: 76%;
+    width: 100%;
     box-sizing: border-box;
 }
-.action-btn-back{
-    margin-left: 24%;
+
+.schedule-table th {
+    background-color: #73aeed;
 }
 
-        @media (max-width: 600px) {
+/*mobile*/
+        @media (min-width:320px) and  (max-width: 766px) {
 
             .container {
                 padding: 20px;
@@ -296,6 +298,29 @@
 
             .action-buttons {
                 flex-direction: column;
+            }
+
+            .group-box{
+                margin-left: 0%;
+                max-width: 100%;
+            }
+  
+        }
+
+    @media (min-width:767px) and (max-width:1023px){
+
+            .group-box{
+                margin-left: 30%;
+                width: 70%;
+            }
+
+    }
+
+        @media (min-width:1024px) and (max-width:1440px){
+
+            .group-box{
+                margin-left: 27%;
+                width: 70%;
             }
         }
     

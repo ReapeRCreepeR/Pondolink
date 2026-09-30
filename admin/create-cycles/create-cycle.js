@@ -657,6 +657,7 @@ GENERATE SCHEDULE
 =========================================
 */
 
+
 function generateSchedule() {
 
     const count =
@@ -1142,6 +1143,7 @@ OPEN MEMBER MODAL
 =========================================
 */
 
+
 function openMemberModal(
     slotNumber
 ) {
@@ -1212,7 +1214,7 @@ function openMemberModal(
     =====================================
     */
 
-    (
+    members.forEach(
         function(member) {
 
             /*
@@ -1505,7 +1507,7 @@ cycleForm.addEventListener(
     function(event) {
 
         event.preventDefault();
-
+        
 
         /*
         =====================================
@@ -1608,12 +1610,12 @@ cycleForm.addEventListener(
 
 
         if (
-            memberValue < 1 ||
+            memberValue < 2 ||
             memberValue > 10
         ) {
 
             alert(
-                "Member count must be between 1 and 10."
+                "Member count must be between 2 and 10."
             );
 
             memberCount.focus();
@@ -1849,39 +1851,44 @@ increaseMember.addEventListener("click", function () {
 });
 
 
-decreaseMember.addEventListener("click", function () {
+decreaseMember.addEventListener(
+    "click",
+    function () {
 
-    let count =
-        parseInt(memberCount.value) || 1;
+        let count =
+            parseInt(memberCount.value) || 2;
 
-    if (count > 1) {
 
-        memberCount.value =
-            count - 1;
+        if (count > 2) {
 
-        /*
-        Remove only slots beyond
-        the new member count.
-        */
+            memberCount.value =
+                count - 1;
 
-        Object.keys(slotMembers).forEach(
-            function (slot) {
 
-                if (
-                    parseInt(slot) >
-                    parseInt(memberCount.value)
-                ) {
+            /*
+            Remove only slots beyond
+            the new member count.
+            */
 
-                    delete slotMembers[slot];
+            Object.keys(slotMembers).forEach(
+                function (slot) {
+
+                    if (
+                        parseInt(slot) >
+                        parseInt(memberCount.value)
+                    ) {
+
+                        delete slotMembers[slot];
+
+                    }
 
                 }
+            );
 
-            }
-        );
 
-        generateSchedule();
+            generateSchedule();
+
+        }
 
     }
-
-});
-
+);

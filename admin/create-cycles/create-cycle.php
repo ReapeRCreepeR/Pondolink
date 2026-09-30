@@ -33,21 +33,48 @@ while ($row = $result->fetch_assoc()) {
         "name" => $row["fullname"]
     ];
 }
+
+
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
-
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="create-cycle.css"> 
-    <title>Create Paluwagan Cycle</title>
-   
-</head>
+   <link rel="stylesheet" href="create-cycle.css">
 
+    <link rel="stylesheet" href="../dashboard_adm.css">
+
+    <title>Document</title>
+</head>
 <body>
+    <div class="dashboard-container">
+        <!-- TOP NAVBAR --> 
+<?php include '../navbar.php'; ?>
+
+        <div class="main-wrapper">
+            <!-- SIDEBAR MENU -->
+            <aside class="sidebar">
+                <ul class="menu">
+                    <br><br><br>
+                    <button class="menu-toggle-in" onclick="toggleSidebar()">☰</button>
+                    <?php include '../sidebar.php'; ?>
+    
+                </ul>
+            </aside>
+            
+            <button class="menu-toggle-out" onclick="toggleSidebar()">☰</button>
+
+
+            <!-- MAIN CONTENT -->
+            <main class="content">
+                <br>
+
 
 <div class="container">
+
+    <div class="group-box group-pending">
 
     <h1>Create Paluwagan Cycle</h1>
 
@@ -130,8 +157,8 @@ while ($row = $result->fetch_assoc()) {
         type="number"
         id="member_count"
         name="member_count"
-        value="1"
-        min="1"
+        value="2"
+        min="2"
         max="10"
         readonly
     >
@@ -147,7 +174,7 @@ while ($row = $result->fetch_assoc()) {
 </div>
 
             <div class="info-box">
-                Maximum of <strong>10 members</strong> for the free
+                Minimm of <strong>2 Members</strong> and Maximum <strong>10 members</strong> for the free
                 Paluwagan system.
             </div>
 
@@ -378,19 +405,35 @@ while ($row = $result->fetch_assoc()) {
 </div>
 
 
-    <a
-        href="cycles.php"
-        class="back-link"
-    >
-        Back to Cycles
-    </a>
 
 </div>
 
+</div>
+            </main>
+
+
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        var toast = document.getElementById("toast");
+        if (toast) {
+            setTimeout(function () {
+                toast.style.display = "none";
+            }, 3000);
+        }
+    });
+</script>
+
+
+
 <script>
 const members = <?php echo json_encode($members); ?>;
-</script>
-    <script src="create-cycle.js" defer></script>
 
+</script>
+
+
+    <script src="create-cycle.js" defer></script>
+                    
+
+     
 </body>
 </html>
