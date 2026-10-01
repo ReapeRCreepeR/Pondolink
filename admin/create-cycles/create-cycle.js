@@ -3,7 +3,6 @@
 ELEMENTS
 =========================================
 */
-
 const cycleForm =
     document.getElementById("cycleForm");
 
@@ -1802,9 +1801,58 @@ cycleForm.addEventListener(
         =====================================
         */
 
-        alert(
-            "Cycle information is complete. Database saving will be connected next."
-        );
+    const cycleStartDate = new Date(cycleStart.value);
+    const formattedCycleStart =
+    cycleStartDate.getFullYear() +
+    "-" +
+    String(cycleStartDate.getMonth() + 1).padStart(2, "0") +
+    "-" +
+    String(cycleStartDate.getDate()).padStart(2, "0") +
+    " " +
+    String(cycleStartDate.getHours()).padStart(2, "0") +
+    ":" +
+    String(cycleStartDate.getMinutes()).padStart(2, "0") +
+    ":00";
+
+    const cycleData = {
+    cycle_name: cycleName,
+    deposit: depositValue,
+    member_count: memberValue,
+    schedule_type: scheduleType.value,
+    custom_days: scheduleType.value === "custom"
+        ? parseInt(customDays.value)
+        : null,
+        cycle_start: formattedCycleStart,
+    slot_members: slotMembers
+};
+
+fetch("save_cycle.php", {
+    method: "POST",
+    headers: {
+        "Content-Type": "application/json"
+    },
+    body: JSON.stringify(cycleData)
+})
+.then(function(response) {
+    return response.json();
+})
+.then(function(data) {
+
+    if (data.success) {
+        alert("Cycle created successfully!");
+        console.log("New Cycle ID:", data.cycle_id);
+    } else {
+        alert("Failed to create cycle:\n\n" + data.message);
+    }
+
+})
+.catch(function(error) {
+
+    console.error(error);
+
+    alert("Something went wrong while saving the cycle.");
+
+});
 
     }
 );

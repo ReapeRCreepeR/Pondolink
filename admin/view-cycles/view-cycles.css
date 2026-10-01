@@ -1,0 +1,199 @@
+
+        .container {
+            width: 90%;
+            max-width: 1100px;
+        }
+
+
+        .page-title {
+            margin-bottom: 25px;
+        }
+
+
+        .page-title h1 {
+            margin: 0 0 8px;
+            font-size: 30px;
+        }
+
+
+        .page-title p {
+            margin: 0;
+            color: #777;
+        }
+
+
+        /* CYCLE CARD */
+
+        .cycle-card {
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 25px;
+
+            box-shadow:
+                0 3px 12px rgba(0, 0, 0, 0.08);
+        }
+
+
+        .cycle-name {
+            margin: 0 0 20px;
+            font-size: 25px;
+        }
+
+
+        /* CYCLE INFORMATION */
+
+        .cycle-info {
+            display: grid;
+
+            grid-template-columns:
+                repeat(2, minmax(0, 1fr));
+
+            gap: 15px;
+
+            margin-bottom: 30px;
+        }
+
+
+        .info-box {
+            background: #f8f9fc;
+            border-radius: 10px;
+            padding: 15px;
+        }
+
+
+        .info-label {
+            display: block;
+            color: #777;
+            font-size: 14px;
+            margin-bottom: 5px;
+        }
+
+
+        .info-value {
+            font-size: 17px;
+            font-weight: 600;
+        }
+
+
+        .status {
+            display: inline-block;
+
+            padding: 5px 10px;
+
+            border-radius: 20px;
+
+            background: #fff3cd;
+            color: #856404;
+
+            font-size: 13px;
+            font-weight: bold;
+
+            text-transform: capitalize;
+        }
+
+
+        /* PAYOUT SCHEDULE */
+
+        .schedule-title {
+            margin: 0 0 15px;
+            font-size: 20px;
+        }
+
+
+        .schedule-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+
+        .schedule-table th,
+        .schedule-table td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+
+        .schedule-table th {
+            background: #73aeed;
+            font-weight: 600;
+        }
+
+
+        .schedule-table tr:last-child td {
+            border-bottom: none;
+        }
+
+
+        .empty {
+            background: white;
+            padding: 40px;
+            text-align: center;
+            border-radius: 15px;
+
+            color: #777;
+        }
+        .cycle-actions {
+    margin-top: 20px;
+    display: flex;
+    justify-content: flex-end;
+}
+
+.edit-cycle-btn {
+    display: inline-block;
+    padding: 10px 18px;
+    border-radius: 10px;
+    text-decoration: none;
+    font-weight: 600;
+    background: #e1edfc;
+    color: #333;
+}
+
+.edit-cycle-btn:hover {
+    opacity: 0.8;
+}
+
+
+        /* MOBILE */
+
+        @media (max-width: 600px) {
+
+            .container {
+                width: 94%;
+                margin: 25px auto;
+            }
+
+
+            .cycle-info {
+                grid-template-columns: 1fr;
+            }
+
+
+            .cycle-card {
+                padding: 18px;
+            }
+
+
+            .schedule-table {
+                font-size: 14px;
+            }
+
+
+            .schedule-table th,
+            .schedule-table td {
+                padding: 9px 6px;
+            }
+
+        }
+
+        @media (min-width: 769px) and (max-width: 1441px) {
+            .group-box {
+                width: 80%;
+                margin-left: 27%;
+                height: 380px !important;
+            }
+
+        }
+
+    

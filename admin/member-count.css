@@ -4,7 +4,9 @@
             gap: 20px; /* space between columns */
             margin-left: 31%;
             padding-left: 0%;
-
+        }
+        .content{
+            padding: 30px 30px 20px 30px;
         }
 
         .group-box {

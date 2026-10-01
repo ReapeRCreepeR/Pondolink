@@ -312,6 +312,7 @@
             .group-box{
                 margin-left: 30%;
                 width: 70%;
+            
             }
 
     }
@@ -319,8 +320,9 @@
         @media (min-width:1024px) and (max-width:1440px){
 
             .group-box{
-                margin-left: 27%;
+                margin-left: 25%;
                 width: 70%;
+                height: 380px !important;
             }
         }
     

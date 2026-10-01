@@ -1,0 +1,41 @@
+.cycle-locked-message {
+    margin-bottom: 20px;
+    padding: 12px 15px;
+    border-radius: 10px;
+    background: #f3f3f3;
+}
+
+.cycle-editable-message {
+    margin-bottom: 20px;
+    padding: 12px 15px;
+    border-radius: 10px;
+    background: #f3f3f3;
+}
+
+.locked-message {
+    display: block;
+    margin-top: 6px;
+    font-size: 13px;
+}
+
+input[readonly],
+select:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+@media (min-width: 320px) and (max-width: 768px) {
+            .content {
+                padding: 20px !important;
+            }
+
+        }
+       
+       @media (min-width: 769px) and (max-width: 1441px) {
+            .group-box {
+                width: 80%;
+                margin-left: 22%;
+                height: 380px !important;
+                padding: 20px;
+            }
+
+        }

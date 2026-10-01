@@ -3,7 +3,7 @@
                     <li><a href="/OnlinePaluwaganSystem/admin/dashboard_adm.php">📊 Dashboard</a></li>
                     <li><a href="/OnlinePaluwaganSystem/admin/member-count.php">👥 Members</a></li>
                     <li><a href="/OnlinePaluwaganSystem/admin/create-cycles/create-cycle.php">📦 Create Cycle</a></li>
-                    <li><a href="/OnlinePaluwaganSystem/admin/view-cycles/view-cycle.php">🔄️ View Cycle</a></li>   
+                    <li><a href="/OnlinePaluwaganSystem/admin/view-cycles/view-cycles.php">🔄️ View Cycle</a></li>   
    
                     <!--<li><a href="contributions/dashboard-con.php">💰 Transactions</a></li>
                     <li><a href="#payout">🏆 Payout Schedule</a></li>
