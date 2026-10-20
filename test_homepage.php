@@ -4,7 +4,7 @@
 
 session_start();
 require_once 'paluwagan.php';
-
+require_once __DIR__ . '/includes/rate_limit.php';
 $error = '';
 $success = '';
 
@@ -572,104 +572,125 @@ if ($form_type === 'admin_signup') {
     |--------------------------------------------------------------------------
     */
 
-    elseif ($form_type === 'admin_login') {
 
-        $username = trim(
-            $_POST['username'] ?? ''
-        );
+elseif ($form_type === 'admin_login') {
 
-        $password =
-            $_POST['password'] ?? '';
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
 
+    if ($username === '' || $password === '') {
 
-        if (
-            empty($username) ||
-            empty($password)
-        ) {
+        $admin_login_error =
+            "Please enter username and password.";
+
+    } else {
+
+        $conn = connectDatabase();
+
+        if (!$conn) {
 
             $admin_login_error =
-                "Please enter username and password.";
+                "Database connection failed.";
 
         } else {
 
-            $conn = connectDatabase();
+            // Check whether this account/IP is still blocked
+            $remaining = getLoginBlockRemainingSeconds(
+                $conn,
+                'admin',
+                $username
+            );
 
-            if (!$conn) {
+            if ($remaining > 0) {
 
                 $admin_login_error =
-                    "Database connection failed.";
+                    "Too many failed attempts.";
+                $admin_login_wait = $remaining;
 
             } else {
 
                 $stmt = $conn->prepare(
-                    "SELECT
-                        id,
-                        adm_pass,
-                        adm_fname,
-                        adm_usern
+                    "SELECT id, adm_pass, adm_fname, adm_usern
                      FROM admin_log
                      WHERE adm_usern = ?"
                 );
 
+                if (!$stmt) {
 
-                $stmt->bind_param(
-                    "s",
-                    $username
-                );
-
-                $stmt->execute();
-
-                $result =
-                    $stmt->get_result();
-
-
-                if ($result->num_rows === 1) {
-
-                    $admin =
-                        $result->fetch_assoc();
-
-
-                    if (
-                        password_verify(
-                            $password,
-                            $admin['adm_pass']
-                        )
-                    ) {
-
-                        $_SESSION['admin_id'] =
-                            $admin['id'];
-
-                        $_SESSION['admin_username'] =
-                            $admin['adm_usern'];
-
-                        $_SESSION['admin_fullname'] =
-                            $admin['adm_fname'];
-
-
-                        header(
-                            "Location: admin/dashboard_adm.php"
-                        );
-
-                        exit();
-
-                    } else {
-
-                        $admin_login_error =
-                            "Wrong password!";
-                    }
+                    $admin_login_error =
+                        "Login temporarily unavailable.";
 
                 } else {
 
-                    $admin_login_error =
-                        "Username not found!";
+                    $stmt->bind_param("s", $username);
+                    $stmt->execute();
+                    $result = $stmt->get_result();
+
+                    if ($result->num_rows === 1) {
+
+                        $admin = $result->fetch_assoc();
+
+                        if (password_verify(
+                            $password,
+                            $admin['adm_pass']
+                        )) {
+
+                            clearFailedLogins(
+                                $conn,
+                                'admin',
+                                $username
+                            );
+
+                            session_regenerate_id(true);
+
+                            $_SESSION['admin_id'] =
+                                $admin['id'];
+                            $_SESSION['admin_username'] =
+                                $admin['adm_usern'];
+                            $_SESSION['admin_fullname'] =
+                                $admin['adm_fname'];
+
+                            $stmt->close();
+                            $conn->close();
+
+                            header(
+                                "Location: admin/dashboard_adm.php"
+                            );
+                            exit();
+
+                        } else {
+
+                            recordFailedLogin(
+                                $conn,
+                                'admin',
+                                $username
+                            );
+
+                            $admin_login_error =
+                                "Invalid username or password.";
+                        }
+
+                    } else {
+
+                        recordFailedLogin(
+                            $conn,
+                            'admin',
+                            $username
+                        );
+
+                        $admin_login_error =
+                            "Invalid username or password.";
+                    }
+
+                    $stmt->close();
                 }
-
-
-                $stmt->close();
-                $conn->close();
             }
+
+            $conn->close();
         }
     }
+}
+
 
 
     /*
@@ -774,21 +795,89 @@ if ($form_type === 'admin_signup') {
 }
 
 ?>
-<?php if (!empty($admin_login_error)): ?>
-<script>
-window.onload = function() {
-    showError("<?php echo $admin_login_error; ?>");
+<?php
+$loginError = '';
+$loginWait = 0;
+
+if (!empty($admin_login_error)) {
+    $loginError = $admin_login_error;
+    $loginWait = (int)($admin_login_wait ?? 0);
+} elseif (!empty($member_login_error)) {
+    $loginError = $member_login_error;
+    $loginWait = (int)($member_login_wait ?? 0);
 }
-</script>
-<?php endif; ?>
+?>
 
-<?php if (!empty($member_login_error)): ?>
-
+<?php if ($loginError !== ''): ?>
 <script>
-window.onload = function() {
-    showError("<?php echo $member_login_error; ?>");
+window.addEventListener('load', function () {
+    const message = <?= json_encode($loginError) ?>;
+    const waitSeconds = <?= $loginWait ?>;
+
+    if (waitSeconds > 0) {
+        showErrorWithCountdown(message, waitSeconds);
+    } else {
+        showError(message);
+    }
+});
+
+function showErrorWithCountdown(message, seconds) {
+    const endTime = Date.now() + seconds * 1000;
+
+    function updateCountdown() {
+        const remaining = Math.max(
+            0,
+            Math.ceil((endTime - Date.now()) / 1000)
+        );
+
+        const minutes = Math.floor(remaining / 60);
+        const secs = remaining % 60;
+
+        const timer =
+            String(minutes).padStart(2, '0') + ':' +
+            String(secs).padStart(2, '0');
+
+        if (remaining > 0) {
+            showError(
+                message + ' Please try again in ' + timer + '.'
+            );
+            setTimeout(updateCountdown, 1000);
+        } else {
+            showError('You may try logging in again.');
+        }
+    }
+
+    updateCountdown();
 }
 
+
+function showErrorWithCountdown(message, seconds) {
+    // Temporary fallback until the popup's HTML is connected.
+    const endTime = Date.now() + seconds * 1000;
+
+    function updateCountdown() {
+        const remaining = Math.max(
+            0,
+            Math.ceil((endTime - Date.now()) / 1000)
+        );
+
+        const minutes = Math.floor(remaining / 60);
+        const secs = remaining % 60;
+
+        const timer =
+            String(minutes).padStart(2, '0') + ':' +
+            String(secs).padStart(2, '0');
+
+        if (remaining > 0) {
+            showError(message + ' Please try again in ' + timer + '.');
+            setTimeout(updateCountdown, 1000);
+        } else {
+            showError('You may try logging in again.');
+        }
+    }
+
+    updateCountdown();
+}
 </script>
 <?php endif; ?>
 <!DOCTYPE html>

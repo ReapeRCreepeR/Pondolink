@@ -232,19 +232,6 @@ $conn->close();
         <title>Document</title>
 </head>
 
-<style>
-
-@media (min-width:426px) and (max-width:768px){
-    .content{
-        padding-left:30px;
-    }
-}
-    @media (min-width:769px) and (max-width: 1440px){
-    .content{
-        padding-left:260px;
-    }
-}
-</style>
 <body>
 
 

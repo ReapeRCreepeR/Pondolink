@@ -5,7 +5,6 @@
 .main-wrapper {
     width: 100%;
     min-width: 0;
-    box-sizing: border-box;
 }
 
 
@@ -25,9 +24,6 @@
 
 .container {
     width: 100%;
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
 }
 
 
@@ -93,7 +89,7 @@ th {
    501px - 1024px
 ========================= */
 
-@media (min-width: 769px) and (max-width: 1441px) {
+@media (min-width: 769px) and (max-width: 1024px) {
 
     .sidebar {
         flex: 0 0 22%;
@@ -178,10 +174,11 @@ th {
         width: 100%;
     }
 }
-@media (min-width: 501px) and (max-width: 769px) {
-    .navbar{
-        width: 100%;
+@media(min-width: 1025px) and (max-width: 2560px){
+    .group-box{
+        margin-left: 14%;
     }
-
+    .action-btn-back{
+        margin-left: 14%;
+    }
 }
-

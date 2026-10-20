@@ -48,6 +48,7 @@
             border-radius: 7px;
         }
 
+
         .sahod-box strong {
             font-size: 18px;
         }
@@ -280,7 +281,6 @@
 }
 
 .group-box {
-    margin-left: 24%;
     width: 100%;
     box-sizing: border-box;
 }
@@ -317,11 +317,12 @@
 
     }
 
-        @media (min-width:1024px) and (max-width:1440px){
+        @media (min-width:1024px) and (max-width:2560px){
 
             .group-box{
-                margin-left: 25%;
-                width: 70%;
+                width: 75%;
+                margin-left: 18%;
+
                 height: 380px !important;
             }
         }
