@@ -692,107 +692,135 @@ elseif ($form_type === 'admin_login') {
 }
 
 
+/*
+|--------------------------------------------------------------------------
+| MEMBER LOGIN
+|--------------------------------------------------------------------------
+*/
 
-    /*
-    |--------------------------------------------------------------------------
-    | MEMBER LOGIN
-    |--------------------------------------------------------------------------
-    */
+elseif ($form_type === 'member_login') {
 
-    elseif ($form_type === 'member_login') {
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
 
-        $username =
-            trim($_POST['username'] ?? '');
+    if ($username === '' || $password === '') {
 
-        $password =
-            $_POST['password'] ?? '';
+        $member_login_error =
+            "Please enter username and password.";
 
+    } else {
 
-        if (
-            empty($username) ||
-            empty($password)
-        ) {
+        $conn = connectDatabase();
+
+        if (!$conn) {
 
             $member_login_error =
-                "Please enter username and password.";
+                "Database connection failed.";
 
         } else {
 
-            $conn = connectDatabase();
+            // Check whether this account is still blocked
+            $remaining = getLoginBlockRemainingSeconds(
+                $conn,
+                'member',
+                $username
+            );
 
-            if (!$conn) {
+            if ($remaining > 0) {
 
                 $member_login_error =
-                    "Database connection failed.";
+                    "Too many failed attempts.";
+
+                $member_login_wait = $remaining;
 
             } else {
 
                 $stmt = $conn->prepare(
-                    "SELECT
-                        id,
-                        password,
-                        username
+                    "SELECT id, password, username
                      FROM member_log
                      WHERE username = ?"
                 );
 
+                if (!$stmt) {
 
-                $stmt->bind_param(
-                    "s",
-                    $username
-                );
-
-                $stmt->execute();
-
-                $result =
-                    $stmt->get_result();
-
-
-                if ($result->num_rows === 1) {
-
-                    $member =
-                        $result->fetch_assoc();
-
-
-                    if (
-                        password_verify(
-                            $password,
-                            $member['password']
-                        )
-                    ) {
-
-                        $_SESSION['member_id'] =
-                            $member['id'];
-
-                        $_SESSION['member_username'] =
-                            $member['username'];
-
-
-                        header(
-                            "Location: member/dashboard_mem.php"
-                        );
-
-                        exit();
-
-                    } else {
-
-                        $member_login_error =
-                            "Wrong password!";
-                    }
+                    $member_login_error =
+                        "Login temporarily unavailable.";
 
                 } else {
 
-                    $member_login_error =
-                        "Username not found!";
+                    $stmt->bind_param("s", $username);
+                    $stmt->execute();
+
+                    $result = $stmt->get_result();
+
+                    if ($result->num_rows === 1) {
+
+                        $member = $result->fetch_assoc();
+
+                        if (password_verify(
+                            $password,
+                            $member['password']
+                        )) {
+
+                            // Clear failed attempts after successful login
+                            clearFailedLogins(
+                                $conn,
+                                'member',
+                                $username
+                            );
+
+                            // Prevent session fixation
+                            session_regenerate_id(true);
+
+                            $_SESSION['member_id'] =
+                                $member['id'];
+
+                            $_SESSION['member_username'] =
+                                $member['username'];
+
+                            $stmt->close();
+                            $conn->close();
+
+                            header(
+                                "Location: member/dashboard_mem.php"
+                            );
+                            exit();
+
+                        } else {
+
+                            // Record incorrect password
+                            recordFailedLogin(
+                                $conn,
+                                'member',
+                                $username
+                            );
+
+                            $member_login_error =
+                                "Invalid username or password.";
+                        }
+
+                    } else {
+
+                        // Record attempt for an unknown username too
+                        recordFailedLogin(
+                            $conn,
+                            'member',
+                            $username
+                        );
+
+                        $member_login_error =
+                            "Invalid username or password.";
+                    }
+
+                    $stmt->close();
                 }
+            }
 
-
-                $stmt->close();
                 $conn->close();
             }
         }
     }
-}
+}   
 
 ?>
 <?php
@@ -879,8 +907,14 @@ function showErrorWithCountdown(message, seconds) {
     updateCountdown();
 }
 </script>
+
 <?php endif; ?>
+
+<?php
+require_once __DIR__ . '/includes/redirect_helper.php';
+ ?>
 <!DOCTYPE html>
+
 <html lang="en">
 <head>
 <meta charset="UTF-8">
