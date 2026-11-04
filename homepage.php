@@ -4,7 +4,7 @@
 
 session_start();
 require_once 'paluwagan.php';
-
+require_once __DIR__ . '/includes/rate_limit.php';
 $error = '';
 $success = '';
 
@@ -167,11 +167,10 @@ if ($form_type === 'admin_signup') {
                 $result = $check->get_result();
 
 
-                if ($result->num_rows > 0) {
-
-                    $error = "Username or email already exists.";
-
-                } else {
+                    if ($result->num_rows > 0) {
+                        header("Location: homepage.php?signup_error=exists");
+                        exit();
+                    }else {
 
                     /*
                     |--------------------------------------------------------------------------
@@ -366,7 +365,10 @@ if ($form_type === 'admin_signup') {
                                         |--------------------------------------------------------------------------
                                         */
 
-                                    header("Location: homepage.php?admin_signup=pending");
+                                        header(
+                                            "Location: homepage.php?signup=pending"
+                                        );
+
                                         exit();
 
                                     } else {
@@ -402,126 +404,111 @@ if ($form_type === 'admin_signup') {
     |--------------------------------------------------------------------------
     */
 
-    elseif ($form_type === 'member_signup') {
 
-        $fullname = trim($_POST['fullname'] ?? '');
-        $email = trim($_POST['email'] ?? '');
-        $username = trim($_POST['username'] ?? '');
-        $mobile = trim($_POST['mobile'] ?? '');
+elseif ($form_type === 'member_signup') {
 
-        $password = $_POST['password'] ?? '';
-        $confirm = $_POST['confirm_password'] ?? '';
+    // Collect and sanitize form inputs
+    $fullname = trim($_POST['fullname'] ?? '');
+    $email    = trim($_POST['email'] ?? '');
+    $username = trim($_POST['username'] ?? '');
+    $mobile   = trim($_POST['mobile'] ?? '');
 
+    $password = $_POST['password'] ?? '';
+    $confirm  = $_POST['confirm_password'] ?? '';
 
-        /*
-        |--------------------------------------------------------------------------
-        | VALIDATION
-        |--------------------------------------------------------------------------
-        */
+    // Validate required fields
+    if (
+        $fullname === '' ||
+        $email === '' ||
+        $username === '' ||
+        $mobile === '' ||
+        $password === '' ||
+        $confirm === ''
+    ) {
+        $error = "Please fill in all required fields.";
 
-        if (
-            empty($fullname) ||
-            empty($email) ||
-            empty($mobile) ||
-            empty($username) ||
-            empty($password) ||
-            empty($confirm)
-        ) {
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = "Please enter a valid email address.";
 
-            $error = "Please fill all required fields.";
+    } elseif ($password !== $confirm) {
+        $error = "Passwords do not match.";
 
-        } elseif ($password !== $confirm) {
+    } elseif (strlen($password) < 6) {
+        $error = "Password must be at least 6 characters long.";
 
-            $error = "Passwords do not match.";
+    } else {
 
-        } elseif (strlen($password) < 6) {
+        $conn = connectDatabase();
 
-            $error = "Password must be at least 6 characters long.";
+        if (!$conn) {
+            $error = "Database connection failed.";
 
         } else {
 
-            $conn = connectDatabase();
+            // Check username and email separately
+            $check = $conn->prepare(
+                "SELECT username, email
+                 FROM member_log
+                 WHERE username = ? OR email = ?"
+            );
 
-            if (!$conn) {
-
-                $error = "Database connection failed.";
+            if (!$check) {
+                error_log("Member signup prepare error: " . $conn->error);
+                $error = "Registration is temporarily unavailable.";
 
             } else {
 
-                /*
-                |--------------------------------------------------------------------------
-                | CHECK DUPLICATE USERNAME / EMAIL
-                |--------------------------------------------------------------------------
-                */
+                $check->bind_param("ss", $username, $email);
 
-                $check = $conn->prepare(
-                    "SELECT id
-                     FROM member_log
-                     WHERE username = ? OR email = ?"
-                );
-
-
-                if (!$check) {
-
-                    $error = "Database error: " . $conn->error;
+                if (!$check->execute()) {
+                    error_log("Member signup check error: " . $check->error);
+                    $error = "Registration is temporarily unavailable.";
 
                 } else {
 
-                    $check->bind_param(
-                        "ss",
-                        $username,
-                        $email
-                    );
-
-                    $check->execute();
-
                     $result = $check->get_result();
 
+                    $usernameExists = false;
+                    $emailExists = false;
 
-                    if ($result->num_rows > 0) {
+                    while ($existing = $result->fetch_assoc()) {
+                        if (strcasecmp($existing['username'], $username) === 0) {
+                            $usernameExists = true;
+                        }
 
-                        $error =
-                            "Username or email already exists.";
+                        if (strcasecmp($existing['email'], $email) === 0) {
+                            $emailExists = true;
+                        }
+                    }
+
+                    $check->close();
+
+                    if ($usernameExists && $emailExists) {
+                        $error = "Both username and email are already registered.";
+
+                    } elseif ($usernameExists) {
+                        $error = "Username already exists. Please choose another.";
+
+                    } elseif ($emailExists) {
+                        $error = "Email already exists. Please use another email.";
 
                     } else {
 
-                        /*
-                        |--------------------------------------------------------------------------
-                        | HASH MEMBER PASSWORD
-                        |--------------------------------------------------------------------------
-                        */
-
-                        $hashedPassword =
-                            password_hash(
-                                $password,
-                                PASSWORD_DEFAULT
-                            );
-
-
-                        /*
-                        |--------------------------------------------------------------------------
-                        | INSERT MEMBER
-                        |--------------------------------------------------------------------------
-                        */
+                        // Hash the password before storing it
+                        $hashedPassword = password_hash(
+                            $password,
+                            PASSWORD_DEFAULT
+                        );
 
                         $insert = $conn->prepare(
                             "INSERT INTO member_log
-                            (
-                                fullname,
-                                email,
-                                mobile,
-                                username,
-                                password
-                            )
-                            VALUES (?, ?, ?, ?, ?)"
+                                (fullname, email, mobile, username, password)
+                             VALUES (?, ?, ?, ?, ?)"
                         );
 
-
                         if (!$insert) {
-
-                            $error =
-                                "Database error: " .
-                                $conn->error;
+                            error_log("Member signup insert prepare error: " . $conn->error);
+                            $error = "Registration is temporarily unavailable.";
 
                         } else {
 
@@ -534,32 +521,35 @@ if ($form_type === 'admin_signup') {
                                 $hashedPassword
                             );
 
-
                             if ($insert->execute()) {
 
-                                header("Location: homepage.php?signup=success");
-                                
+                                $insert->close();
+                                $conn->close();
 
+                                header(
+                                    "Location: homepage.php?signup=success"
+                                );
                                 exit();
 
                             } else {
 
-                                $error =
-                                    "Registration failed: " .
-                                    $insert->error;
-                            }
+                                // Log technical details privately
+                                error_log("Member signup insert error: " . $insert->error);
 
-                            $insert->close();
+                                $error = "Registration failed. Please try again.";
+
+                                $insert->close();
+                            }
                         }
                     }
-
-                    $check->close();
                 }
-
-                $conn->close();
             }
+
+            $conn->close();
         }
     }
+}
+
 
 
     /*
@@ -568,233 +558,545 @@ if ($form_type === 'admin_signup') {
     |--------------------------------------------------------------------------
     */
 
-    elseif ($form_type === 'admin_login') {
 
-        $username = trim(
-            $_POST['username'] ?? ''
-        );
+elseif ($form_type === 'admin_login') {
 
-        $password =
-            $_POST['password'] ?? '';
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
 
+    if ($username === '' || $password === '') {
 
-        if (
-            empty($username) ||
-            empty($password)
-        ) {
+        $admin_login_error =
+            "Please enter username and password.";
+
+    } else {
+
+        $conn = connectDatabase();
+
+        if (!$conn) {
 
             $admin_login_error =
-                "Please enter username and password.";
+                "Database connection failed.";
 
         } else {
 
-            $conn = connectDatabase();
+            // Check whether this account/IP is still blocked
+            $remaining = getLoginBlockRemainingSeconds(
+                $conn,
+                'admin',
+                $username
+            );
 
-            if (!$conn) {
+            if ($remaining > 0) {
 
                 $admin_login_error =
-                    "Database connection failed.";
+                    "Too many failed attempts.";
+                $admin_login_wait = $remaining;
 
             } else {
 
                 $stmt = $conn->prepare(
-                    "SELECT
-                        id,
-                        adm_pass,
-                        adm_fname,
-                        adm_usern
+                    "SELECT id, adm_pass, adm_fname, adm_usern
                      FROM admin_log
                      WHERE adm_usern = ?"
                 );
 
+                if (!$stmt) {
 
-                $stmt->bind_param(
-                    "s",
-                    $username
-                );
-
-                $stmt->execute();
-
-                $result =
-                    $stmt->get_result();
-
-
-                if ($result->num_rows === 1) {
-
-                    $admin =
-                        $result->fetch_assoc();
-
-
-                    if (
-                        password_verify(
-                            $password,
-                            $admin['adm_pass']
-                        )
-                    ) {
-
-                        $_SESSION['admin_id'] =
-                            $admin['id'];
-
-                        $_SESSION['admin_username'] =
-                            $admin['adm_usern'];
-
-                        $_SESSION['admin_fullname'] =
-                            $admin['adm_fname'];
-
-
-                        header(
-                            "Location: admin/dashboard_adm.php"
-                        );
-
-                        exit();
-
-                    } else {
-
-                        $admin_login_error =
-                            "Wrong password!";
-                    }
+                    $admin_login_error =
+                        "Login temporarily unavailable.";
 
                 } else {
 
-                    $admin_login_error =
-                        "Username not found!";
+                    $stmt->bind_param("s", $username);
+                    $stmt->execute();
+                    $result = $stmt->get_result();
+
+                    if ($result->num_rows === 1) {
+
+                        $admin = $result->fetch_assoc();
+
+                        if (password_verify(
+                            $password,
+                            $admin['adm_pass']
+                        )) {
+
+                            clearFailedLogins(
+                                $conn,
+                                'admin',
+                                $username
+                            );
+
+                            session_regenerate_id(true);
+
+                            $_SESSION['admin_id'] =
+                                $admin['id'];
+                            $_SESSION['admin_username'] =
+                                $admin['adm_usern'];
+                            $_SESSION['admin_fullname'] =
+                                $admin['adm_fname'];
+
+                            $stmt->close();
+                            $conn->close();
+
+                            header(
+                                "Location: admin/dashboard_adm.php"
+                            );
+                            exit();
+
+                        } else {
+
+                            recordFailedLogin(
+                                $conn,
+                                'admin',
+                                $username
+                            );
+
+                            $admin_login_error =
+                                "Invalid username or password.";
+                        }
+
+                    } else {
+
+                        recordFailedLogin(
+                            $conn,
+                            'admin',
+                            $username
+                        );
+
+                        $admin_login_error =
+                            "Invalid username or password.";
+                    }
+
+                    $stmt->close();
                 }
-
-
-                $stmt->close();
-                $conn->close();
             }
+
+            $conn->close();
         }
     }
+}
 
 
-    /*
-    |--------------------------------------------------------------------------
-    | MEMBER LOGIN
-    |--------------------------------------------------------------------------
-    */
+/*
+|--------------------------------------------------------------------------
+| MEMBER LOGIN
+|--------------------------------------------------------------------------
+*/
 
-    elseif ($form_type === 'member_login') {
+elseif ($form_type === 'member_login') {
 
-        $username =
-            trim($_POST['username'] ?? '');
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
 
-        $password =
-            $_POST['password'] ?? '';
+    if ($username === '' || $password === '') {
 
+        $member_login_error =
+            "Please enter username and password.";
 
-        if (
-            empty($username) ||
-            empty($password)
-        ) {
+    } else {
+
+        $conn = connectDatabase();
+
+        if (!$conn) {
 
             $member_login_error =
-                "Please enter username and password.";
+                "Database connection failed.";
 
         } else {
 
-            $conn = connectDatabase();
+            // Check whether this account is still blocked
+            $remaining = getLoginBlockRemainingSeconds(
+                $conn,
+                'member',
+                $username
+            );
 
-            if (!$conn) {
+            if ($remaining > 0) {
 
                 $member_login_error =
-                    "Database connection failed.";
+                    "Too many failed attempts.";
+
+                $member_login_wait = $remaining;
 
             } else {
 
                 $stmt = $conn->prepare(
-                    "SELECT
-                        id,
-                        password,
-                        username
+                    "SELECT id, password, username
                      FROM member_log
                      WHERE username = ?"
                 );
 
+                if (!$stmt) {
 
-                $stmt->bind_param(
-                    "s",
-                    $username
-                );
-
-                $stmt->execute();
-
-                $result =
-                    $stmt->get_result();
-
-
-                if ($result->num_rows === 1) {
-
-                    $member =
-                        $result->fetch_assoc();
-
-
-                    if (
-                        password_verify(
-                            $password,
-                            $member['password']
-                        )
-                    ) {
-
-                        $_SESSION['member_id'] =
-                            $member['id'];
-
-                        $_SESSION['member_username'] =
-                            $member['username'];
-
-
-                        header(
-                            "Location: member/dashboard_mem.php"
-                        );
-
-                        exit();
-
-                    } else {
-
-                        $member_login_error =
-                            "Wrong password!";
-                    }
+                    $member_login_error =
+                        "Login temporarily unavailable.";
 
                 } else {
 
-                    $member_login_error =
-                        "Username not found!";
+                    $stmt->bind_param("s", $username);
+                    $stmt->execute();
+
+                    $result = $stmt->get_result();
+
+                    if ($result->num_rows === 1) {
+
+                        $member = $result->fetch_assoc();
+
+                        if (password_verify(
+                            $password,
+                            $member['password']
+                        )) {
+
+                            // Clear failed attempts after successful login
+                            clearFailedLogins(
+                                $conn,
+                                'member',
+                                $username
+                            );
+
+                            // Prevent session fixation
+                            session_regenerate_id(true);
+
+                            $_SESSION['member_id'] =
+                                $member['id'];
+
+                            $_SESSION['member_username'] =
+                                $member['username'];
+
+                            $stmt->close();
+                            $conn->close();
+
+                            header(
+                                "Location: member/dashboard_mem.php"
+                            );
+                            exit();
+
+                        } else {
+
+                            // Record incorrect password
+                            recordFailedLogin(
+                                $conn,
+                                'member',
+                                $username
+                            );
+
+                            $member_login_error =
+                                "Invalid username or password.";
+                        }
+
+                    } else {
+
+                        // Record attempt for an unknown username too
+                        recordFailedLogin(
+                            $conn,
+                            'member',
+                            $username
+                        );
+
+                        $member_login_error =
+                            "Invalid username or password.";
+                    }
+
+                    $stmt->close();
                 }
+            }
 
-
-                $stmt->close();
                 $conn->close();
             }
         }
     }
-}
+}   
 
 ?>
-<?php if (!empty($admin_login_error)): ?>
+<?php
+$loginError = '';
+$loginWait = 0;
+
+if (!empty($admin_login_error)) {
+    $loginError = $admin_login_error;
+    $loginWait = (int)($admin_login_wait ?? 0);
+} elseif (!empty($member_login_error)) {
+    $loginError = $member_login_error;
+    $loginWait = (int)($member_login_wait ?? 0);
+}
+?>
+
+<?php if ($loginError !== ''): ?>
 <script>
-window.onload = function() {
-    showError("<?php echo $admin_login_error; ?>");
+window.addEventListener('load', function () {
+    const message = <?= json_encode($loginError) ?>;
+    const waitSeconds = <?= $loginWait ?>;
+
+    if (waitSeconds > 0) {
+        showErrorWithCountdown(message, waitSeconds);
+    } else {
+        showError(message);
+    }
+});
+
+function showErrorWithCountdown(message, seconds) {
+    const endTime = Date.now() + seconds * 1000;
+
+    function updateCountdown() {
+        const remaining = Math.max(
+            0,
+            Math.ceil((endTime - Date.now()) / 1000)
+        );
+
+        const minutes = Math.floor(remaining / 60);
+        const secs = remaining % 60;
+
+        const timer =
+            String(minutes).padStart(2, '0') + ':' +
+            String(secs).padStart(2, '0');
+
+        if (remaining > 0) {
+            showError(
+                message + ' Please try again in ' + timer + '.'
+            );
+            setTimeout(updateCountdown, 1000);
+        } else {
+            showError('You may try logging in again.');
+        }
+    }
+
+    updateCountdown();
+}
+
+
+function showErrorWithCountdown(message, seconds) {
+    // Temporary fallback until the popup's HTML is connected.
+    const endTime = Date.now() + seconds * 1000;
+
+    function updateCountdown() {
+        const remaining = Math.max(
+            0,
+            Math.ceil((endTime - Date.now()) / 1000)
+        );
+
+        const minutes = Math.floor(remaining / 60);
+        const secs = remaining % 60;
+
+        const timer =
+            String(minutes).padStart(2, '0') + ':' +
+            String(secs).padStart(2, '0');
+
+        if (remaining > 0) {
+            showError(message + ' Please try again in ' + timer + '.');
+            setTimeout(updateCountdown, 1000);
+        } else {
+            showError('You may try logging in again.');
+        }
+    }
+
+    updateCountdown();
 }
 </script>
+
 <?php endif; ?>
 
-<?php if (!empty($member_login_error)): ?>
-
-<script>
-window.onload = function() {
-    showError("<?php echo $member_login_error; ?>");
-}
-
-</script>
-<?php endif; ?>
+<?php
+require_once __DIR__ . '/includes/redirect_helper.php';
+ ?>
 <!DOCTYPE html>
+
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="stylesheet" type="text/css" href="homepage.css">
 <title>PondoLink Login</title>
 
+
+<style>
+body {
+    width:100%;
+    margin:0;
+    height: 100vh;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    background: linear-gradient(135deg,#3a5fc8,#6a7bff);
+    font-family: Arial, sans-serif;
+}
+* {
+    box-sizing: border-box;
+}
+.container {
+    width: 100%;
+    max-width: 800px;
+    height:80%;
+    perspective: 1000px;
+    margin: 10%;
+
+
+}
+.welcome {
+    font-size: clamp(10px, 4vw, 10px);
+    text-align: center;
+}
+form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.form-row {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+}
+.form-scroll {
+    max-height: 50vh;  
+    overflow-y: auto;
+}
+.form-group {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+}
+select {
+    width: 100%;
+    padding: 10px;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+    background: white;
+}
+label {
+    font-size: 14px;
+ 
+    padding-left: 8%;
+}
+.card {
+    width:100%;
+    height:100%;
+    position:relative;
+    transform-style:preserve-3d;
+    transition: transform 0.8s ease-in-out;
+}
+
+.card.flip {
+    transform: rotateY(180deg);
+}
+
+.side {
+    position:absolute;
+    width:100%;
+    height:auto;
+    min-height: 100%;
+    overflow-y: auto;
+    background:white;
+    border-radius:15px;
+    box-shadow:0 15px 40px rgba(0,0,0,0.3);
+    backface-visibility:hidden;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    padding:20px;
+    
+}
+
+.back {
+    transform: rotateY(180deg);
+}
+
+h2 {
+    margin-bottom:20px;
+}
+
+button {
+    padding:12px 20px;
+    margin:10px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+    background:#3a5fc8;
+    color:white;
+    font-weight:bold;
+    width:80%;
+}
+
+input {
+    width:100%;
+    padding:10px;
+    border-radius:6px;
+    margin: 10px 0px;
+    border:1px solid #ccc;
+    
+}
+
+.link {
+    margin-top:10px;
+    font-size:13px;
+    cursor:pointer;
+    color:#3a5fc8;
+}
+.new_account {
+    color:#3a5fc8;
+    cursor:pointer;
+}
+.text {
+    font-size: 14px;
+    color: #333;
+    margin-top: 10px;
+    padding: 50px;
+    text-align: center;
+}
+
+ .options {
+        display: flex;
+        justify-content: space-around;
+        margin-bottom: 20px;
+        padding: 0% 10%;
+    }
+.adminForm, .memberForm {
+    font-size: 14px;
+    color: #333;
+    margin-top: 10px;
+    padding: 30px;
+    text-align: center;
+    border: 1px solid #ccc;
+}
+.error-box {
+    position: absolute;
+    margin-top: -80px;
+    right: 210px;
+    background: #ff4d4d;
+    color: white;
+    padding: 15px 25px;
+    border-radius: 10px;
+    box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+    font-weight: bold;
+    display: none;
+    z-index: 9999;
+    animation: fadeIn 0.4s ease;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-20px);}
+    to { opacity: 1; transform: translateY(0);}
+}
+.pondo {
+    width: 100%;
+    height: auto;
+    background: url('home_img/pondolink.png') no-repeat center center;
+    background-size: contain;
+    padding: 10%;
+}
+.error-msg {
+    color: red;
+    font-weight: bold;
+    font-size: 14px;
+}
+
+.password-match-indicator.match { 
+    color: green; 
+}
+.password-match-indicator.mismatch { 
+    color: red;
+     }
+</style>
 
 <script>
 function showError(message) {
@@ -813,14 +1115,19 @@ function showError(message) {
 </head>
 <body>
 
-<?php if(isset($_GET['admin_signup']) && $_GET['admin_signup'] === 'pending'): ?>
-<script>
-    alert("Pending sign up please see Gmail for notification. If message do not sent, please recheck your sent email.");
 
-    window.history.replaceState({}, document.title, "homepage.php");
+
+<?php if(isset($_GET['signup']) && $_GET['signup'] === 'pending'): ?>
+<script>
+    alert("Pending sign up please see Gmail for notification.");
 </script>
 <?php endif; ?>
 
+<?php if(isset($_GET['signup_error']) && $_GET['signup_error'] === 'exists'): ?>
+<script>
+    alert("Username or email already exists.");
+</script>
+<?php endif; ?>
 <div class="container">
 <div class="card" id="card">
 
@@ -1121,19 +1428,6 @@ confirmPasswordInput.addEventListener(
     checkAdminPasswordMatch
 );
 
-function validateAdminForm() {
-    if (passwordInput.value !== confirmPasswordInput.value) {
-        alert('Passwords do not match.');
-        return false;
-    }
-
-    if (passwordInput.value.length < 6) {
-        alert('Password must be at least 6 characters.');
-        return false;
-    }
-
-    return true;
-}
 
 </script>
     <div class="form-scroll">
@@ -1158,6 +1452,7 @@ if (!empty($member_error)) {
     echo '<div style="color:green; font-weight:bold;">' . $member_success . '</div>';
 }
 ?>
+
 
 <form method="POST" onsubmit="return validateMemberForm()">
             <input type="hidden" name="form_type" value="member_signup">
@@ -1185,7 +1480,7 @@ if (!empty($member_error)) {
 </div>
 </div>
 </form>
-    <script>
+<script>
 const mem_pass = document.getElementById("mem_pass");
 const mem_confirm_pass = document.getElementById("mem_confirm_pass");
 const mem_password_indicator = document.getElementById("mem_password-indicator");
@@ -1217,15 +1512,8 @@ mem_pass.addEventListener("input", checkPasswordMatch);
 mem_confirm_pass.addEventListener("input", checkPasswordMatch);
 
 
-function validateMemberForm() {
 
-    if (mem_pass.value !== mem_confirm_pass.value) {
-        alert('Passwords do not match.');
-        return false;
-    }
 
-    return true;
-}
 </script>
 <script>
 function showAdmin() {
@@ -1392,25 +1680,57 @@ adminUsername.addEventListener("input", function () {
 // FORM VALIDATION
 // ============================
 
+
 function validateAdminForm() {
 
     if (emailExists) {
-
         alert("This email is already registered.");
-
         adminEmail.focus();
-
         return false;
     }
 
     if (usernameExists) {
-
         alert("This username is already taken.");
-
         adminUsername.focus();
-
         return false;
     }
+
+    if (passwordInput.value.length < 6) {
+        alert("Password must be at least 6 characters.");
+        passwordInput.focus();
+        return false;
+    }
+
+    if (passwordInput.value !== confirmPasswordInput.value) {
+        alert("Passwords do not match.");
+        confirmPasswordInput.focus();
+        return false;
+    }
+
+    return true;
+}
+
+
+function validateMemberForm() {
+
+    if (memberEmailExists) {
+        alert("This email is already registered.");
+        memberEmail.focus();
+        return false;
+    }
+
+    if (memberUsernameExists) {
+        alert("This username is already taken.");
+        memberUsername.focus();
+        return false;
+    }
+    
+   if (mem_pass.value !== mem_confirm_pass.value) {
+        alert("Passwords do not match.");
+        mem_confirm_pass.focus();
+        return false;
+    }
+
 
     return true;
 }
@@ -1420,12 +1740,18 @@ const memberEmail = document.getElementById("mem_email");
 
 const memberUsernameStatus = document.getElementById("mem_username_status");
 const memberEmailStatus = document.getElementById("mem_email_status");
+let memberEmailExists = false;
+let memberUsernameExists = false;
 
 
 function checkMemberField(type, value, statusElement) {
 
     if (value.trim() === "") {
         statusElement.textContent = "";
+
+        if (type === "email") memberEmailExists = false;
+        if (type === "username") memberUsernameExists = false;
+
         return;
     }
 
@@ -1438,16 +1764,15 @@ function checkMemberField(type, value, statusElement) {
     .then(response => response.json())
     .then(data => {
 
-        if (data.exists) {
+        if (type === "email") memberEmailExists = data.exists;
+        if (type === "username") memberUsernameExists = data.exists;
 
+        if (data.exists) {
             statusElement.textContent = "Already exists";
             statusElement.style.color = "red";
-
         } else {
-
             statusElement.textContent = "Available";
             statusElement.style.color = "green";
-
         }
 
     })
@@ -1455,6 +1780,7 @@ function checkMemberField(type, value, statusElement) {
         console.error("Checking error:", error);
     });
 }
+
 
 
 memberUsername.addEventListener("input", function() {
@@ -1478,6 +1804,7 @@ memberEmail.addEventListener("input", function() {
 
 });
 </script>
+
 
 
 </body>

@@ -82,8 +82,53 @@ th {
 .btn-bulk-delete:hover {
     background: #a71d2a;
 }
+.toast-msg {
+    position: fixed;
+    top: 25px;
+    right: 25px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: #16a34a;
+    color: white;
+    padding: 16px 22px;
+    border-radius: 10px;
+    z-index: 99999;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateX(120%);
+}
 
+.toast-msg.show {
+    visibility: visible;
+    animation: slideIn 0.4s ease forwards;
+}
 
+.toast-msg.hide {
+    animation: slideOut 0.4s ease forwards;
+}
+
+@keyframes slideIn {
+    from {
+        transform: translateX(120%);
+        opacity: 0;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+@keyframes slideOut {
+    from {
+        transform: translateX(0);
+        opacity: 1;
+    }
+    to {
+        transform: translateX(120%);
+        opacity: 0;
+    }
+}
 /* =========================
    TABLET
    501px - 1024px

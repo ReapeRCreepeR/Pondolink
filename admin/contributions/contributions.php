@@ -57,7 +57,7 @@
                 <ul class="menu">
                     <br><br><br>
                     <button class="menu-toggle-in" onclick="toggleSidebar()">☰</button>
-                    <?php include 'sidebar.php'; ?>
+                    <?php include '../sidebar.php'; ?>
 
                 </ul>
             </aside>

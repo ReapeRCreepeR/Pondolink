@@ -124,7 +124,7 @@ $member = $result->fetch_assoc();
         padding-left:30px;
     }
 }
-    @media (min-width:769px) and (max-width: 1440px){
+    @media (min-width:769px) and (max-width: 2560px){
     .content{
         padding-left:260px;
     }

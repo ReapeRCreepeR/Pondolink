@@ -12,6 +12,26 @@ require_once "../db.php";
 
 $adminId = $_SESSION['admin_id'];
 
+$checkCycle = $conn->prepare("
+    SELECT id
+    FROM cycles
+    WHERE group_id = ?
+    LIMIT 1
+");
+
+$checkCycle->bind_param("i", $adminId);
+$checkCycle->execute();
+
+$existingCycle = $checkCycle->get_result();
+
+if ($existingCycle->num_rows > 0) {
+    $checkCycle->close();
+        header("Location: /OnlinePaluwaganSystem/admin/view-cycles/view-cycles.php");
+    exit();
+}
+
+$checkCycle->close();
+
 // Get members belonging to this admin's group
 $stmt = $conn->prepare("
     SELECT id, fullname

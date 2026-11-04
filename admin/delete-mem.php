@@ -196,11 +196,11 @@ if (isset($_SESSION['toast'])) {
                 
 
 
-    <?php if ($msg): ?>
-        <div class="toast-msg toast-<?php echo $msg_type; ?>" id="toast">
-            <?php echo $msg; ?>
-        </div>
-    <?php endif; ?>
+<?php if ($msg): ?>
+    <div class="toast-msg toast <?php echo $msg_type; ?>" id="toast">
+        <?php echo htmlspecialchars($msg); ?>
+    </div>
+<?php endif; ?>
 
 <div class="container">
     <a class="action-btn-back" href="member-count.php" >⬅️Back</a>
@@ -256,6 +256,7 @@ if (isset($_SESSION['toast'])) {
 
 
 </div>
+    
 
 
     <script>
@@ -281,7 +282,17 @@ if (isset($_SESSION['toast'])) {
         }, 3000);
     }
 });
+const toast = document.getElementById("toast");
+
+if (toast) {
+    toast.classList.add("show");
+
+    setTimeout(function() {
+        toast.classList.remove("show");
+        toast.classList.add("hide");
+    }, 3000);
+}
     </script>
-    
+
 </body>
 </html>

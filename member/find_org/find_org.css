@@ -224,7 +224,7 @@
     opacity: 0.85;
 }
 
-@media (min-width:769px) and (max-width:1440px){
+@media (min-width:769px) and (max-width:2560px){
     .content{
         padding-left:270px !important;
     }

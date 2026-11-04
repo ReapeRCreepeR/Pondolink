@@ -404,126 +404,111 @@ if ($form_type === 'admin_signup') {
     |--------------------------------------------------------------------------
     */
 
-    elseif ($form_type === 'member_signup') {
 
-        $fullname = trim($_POST['fullname'] ?? '');
-        $email = trim($_POST['email'] ?? '');
-        $username = trim($_POST['username'] ?? '');
-        $mobile = trim($_POST['mobile'] ?? '');
+elseif ($form_type === 'member_signup') {
 
-        $password = $_POST['password'] ?? '';
-        $confirm = $_POST['confirm_password'] ?? '';
+    // Collect and sanitize form inputs
+    $fullname = trim($_POST['fullname'] ?? '');
+    $email    = trim($_POST['email'] ?? '');
+    $username = trim($_POST['username'] ?? '');
+    $mobile   = trim($_POST['mobile'] ?? '');
 
+    $password = $_POST['password'] ?? '';
+    $confirm  = $_POST['confirm_password'] ?? '';
 
-        /*
-        |--------------------------------------------------------------------------
-        | VALIDATION
-        |--------------------------------------------------------------------------
-        */
+    // Validate required fields
+    if (
+        $fullname === '' ||
+        $email === '' ||
+        $username === '' ||
+        $mobile === '' ||
+        $password === '' ||
+        $confirm === ''
+    ) {
+        $error = "Please fill in all required fields.";
 
-        if (
-            empty($fullname) ||
-            empty($email) ||
-            empty($mobile) ||
-            empty($username) ||
-            empty($password) ||
-            empty($confirm)
-        ) {
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = "Please enter a valid email address.";
 
-            $error = "Please fill all required fields.";
+    } elseif ($password !== $confirm) {
+        $error = "Passwords do not match.";
 
-        } elseif ($password !== $confirm) {
+    } elseif (strlen($password) < 6) {
+        $error = "Password must be at least 6 characters long.";
 
-            $error = "Passwords do not match.";
+    } else {
 
-        } elseif (strlen($password) < 6) {
+        $conn = connectDatabase();
 
-            $error = "Password must be at least 6 characters long.";
+        if (!$conn) {
+            $error = "Database connection failed.";
 
         } else {
 
-            $conn = connectDatabase();
+            // Check username and email separately
+            $check = $conn->prepare(
+                "SELECT username, email
+                 FROM member_log
+                 WHERE username = ? OR email = ?"
+            );
 
-            if (!$conn) {
-
-                $error = "Database connection failed.";
+            if (!$check) {
+                error_log("Member signup prepare error: " . $conn->error);
+                $error = "Registration is temporarily unavailable.";
 
             } else {
 
-                /*
-                |--------------------------------------------------------------------------
-                | CHECK DUPLICATE USERNAME / EMAIL
-                |--------------------------------------------------------------------------
-                */
+                $check->bind_param("ss", $username, $email);
 
-                $check = $conn->prepare(
-                    "SELECT id
-                     FROM member_log
-                     WHERE username = ? OR email = ?"
-                );
-
-
-                if (!$check) {
-
-                    $error = "Database error: " . $conn->error;
+                if (!$check->execute()) {
+                    error_log("Member signup check error: " . $check->error);
+                    $error = "Registration is temporarily unavailable.";
 
                 } else {
 
-                    $check->bind_param(
-                        "ss",
-                        $username,
-                        $email
-                    );
-
-                    $check->execute();
-
                     $result = $check->get_result();
 
+                    $usernameExists = false;
+                    $emailExists = false;
 
-                    if ($result->num_rows > 0) {
+                    while ($existing = $result->fetch_assoc()) {
+                        if (strcasecmp($existing['username'], $username) === 0) {
+                            $usernameExists = true;
+                        }
 
-                        header("Location: homepage.php?signup_error=exists");
-                        exit();
+                        if (strcasecmp($existing['email'], $email) === 0) {
+                            $emailExists = true;
+                        }
+                    }
+
+                    $check->close();
+
+                    if ($usernameExists && $emailExists) {
+                        $error = "Both username and email are already registered.";
+
+                    } elseif ($usernameExists) {
+                        $error = "Username already exists. Please choose another.";
+
+                    } elseif ($emailExists) {
+                        $error = "Email already exists. Please use another email.";
 
                     } else {
 
-                        /*
-                        |--------------------------------------------------------------------------
-                        | HASH MEMBER PASSWORD
-                        '|'
-                        */
-
-                        $hashedPassword =
-                            password_hash(
-                                $password,
-                                PASSWORD_DEFAULT
-                            );
-
-
-                        /*
-                        |--------------------------------------------------------------------------
-                        | INSERT MEMBER
-                        |--------------------------------------------------------------------------
-                        */
+                        // Hash the password before storing it
+                        $hashedPassword = password_hash(
+                            $password,
+                            PASSWORD_DEFAULT
+                        );
 
                         $insert = $conn->prepare(
                             "INSERT INTO member_log
-                            (
-                                fullname,
-                                email,
-                                mobile,
-                                username,
-                                password
-                            )
-                            VALUES (?, ?, ?, ?, ?)"
+                                (fullname, email, mobile, username, password)
+                             VALUES (?, ?, ?, ?, ?)"
                         );
 
-
                         if (!$insert) {
-
-                            $error =
-                                "Database error: " .
-                                $conn->error;
+                            error_log("Member signup insert prepare error: " . $conn->error);
+                            $error = "Registration is temporarily unavailable.";
 
                         } else {
 
@@ -536,34 +521,35 @@ if ($form_type === 'admin_signup') {
                                 $hashedPassword
                             );
 
-
                             if ($insert->execute()) {
+
+                                $insert->close();
+                                $conn->close();
 
                                 header(
                                     "Location: homepage.php?signup=success"
                                 );
-
-
                                 exit();
 
                             } else {
 
-                                $error =
-                                    "Registration failed: " .
-                                    $insert->error;
-                            }
+                                // Log technical details privately
+                                error_log("Member signup insert error: " . $insert->error);
 
-                            $insert->close();
+                                $error = "Registration failed. Please try again.";
+
+                                $insert->close();
+                            }
                         }
                     }
-
-                    $check->close();
                 }
-
-                $conn->close();
             }
+
+            $conn->close();
         }
     }
+}
+
 
 
     /*
@@ -1442,19 +1428,6 @@ confirmPasswordInput.addEventListener(
     checkAdminPasswordMatch
 );
 
-function validateAdminForm() {
-    if (passwordInput.value !== confirmPasswordInput.value) {
-        alert('Passwords do not match.');
-        return false;
-    }
-
-    if (passwordInput.value.length < 6) {
-        alert('Password must be at least 6 characters.');
-        return false;
-    }
-
-    return true;
-}
 
 </script>
     <div class="form-scroll">
@@ -1480,13 +1453,20 @@ if (!empty($member_error)) {
 }
 ?>
 
+
 <form method="POST" onsubmit="return validateMemberForm()">
             <input type="hidden" name="form_type" value="member_signup">
 <input type="text" name="fullname" placeholder="Full Name *" required>
-<input type="email" name="email" placeholder="Email *" required>
+
+<input type="email" id="mem_email" name="email" placeholder="Email *" required>
+<span id="mem_email_status"></span>
+
 <input type="text" name="mobile" placeholder="Mobile Number" required>
-<input type="text" name="username" placeholder="Username *" required>
-   <input id="mem_pass" type="password" name="password" placeholder="Password *" required>
+
+<input type="text" id="mem_username" name="username" placeholder="Username *" required>
+<span id="mem_username_status"></span>
+
+<input id="mem_pass" type="password" name="password" placeholder="Password *" required>
     <input id="mem_confirm_pass" type="password" name="confirm_password" placeholder="Confirm Password *" required>
         <span id="mem_password-indicator" class="password-match-indicator"></span>
 
@@ -1500,9 +1480,16 @@ if (!empty($member_error)) {
 </div>
 </div>
 </form>
-    <script>
+<script>
+const mem_pass = document.getElementById("mem_pass");
+const mem_confirm_pass = document.getElementById("mem_confirm_pass");
+const mem_password_indicator = document.getElementById("mem_password-indicator");
+
+
 function checkPasswordMatch() {
+
     if (mem_confirm_pass.value === '') {
+
         mem_password_indicator.classList.remove('match', 'mismatch');
         mem_password_indicator.textContent = '';
 
@@ -1520,14 +1507,12 @@ function checkPasswordMatch() {
     }
 }
 
-function validateMemberForm() {
-    if (mem_pass.value !== mem_confirm_pass.value) {
-        alert('Passwords do not match.');
-        return false;
-    }
 
-    return true;
-}
+mem_pass.addEventListener("input", checkPasswordMatch);
+mem_confirm_pass.addEventListener("input", checkPasswordMatch);
+
+
+
 
 </script>
 <script>
@@ -1629,7 +1614,7 @@ adminEmail.addEventListener("input", function () {
 
         } else if (data.status === "available") {
 
-            emailStatus.textContent = "✓ Email available";
+            emailStatus.textContent = "✓ Email available: please double check your email";
             emailStatus.style.color = "green";
 
             emailExists = false;
@@ -1695,30 +1680,131 @@ adminUsername.addEventListener("input", function () {
 // FORM VALIDATION
 // ============================
 
+
 function validateAdminForm() {
 
     if (emailExists) {
-
         alert("This email is already registered.");
-
         adminEmail.focus();
-
         return false;
     }
 
     if (usernameExists) {
-
         alert("This username is already taken.");
-
         adminUsername.focus();
+        return false;
+    }
 
+    if (passwordInput.value.length < 6) {
+        alert("Password must be at least 6 characters.");
+        passwordInput.focus();
+        return false;
+    }
+
+    if (passwordInput.value !== confirmPasswordInput.value) {
+        alert("Passwords do not match.");
+        confirmPasswordInput.focus();
         return false;
     }
 
     return true;
 }
 
+
+function validateMemberForm() {
+
+    if (memberEmailExists) {
+        alert("This email is already registered.");
+        memberEmail.focus();
+        return false;
+    }
+
+    if (memberUsernameExists) {
+        alert("This username is already taken.");
+        memberUsername.focus();
+        return false;
+    }
+    
+   if (mem_pass.value !== mem_confirm_pass.value) {
+        alert("Passwords do not match.");
+        mem_confirm_pass.focus();
+        return false;
+    }
+
+
+    return true;
+}
+
+const memberUsername = document.getElementById("mem_username");
+const memberEmail = document.getElementById("mem_email");
+
+const memberUsernameStatus = document.getElementById("mem_username_status");
+const memberEmailStatus = document.getElementById("mem_email_status");
+let memberEmailExists = false;
+let memberUsernameExists = false;
+
+
+function checkMemberField(type, value, statusElement) {
+
+    if (value.trim() === "") {
+        statusElement.textContent = "";
+
+        if (type === "email") memberEmailExists = false;
+        if (type === "username") memberUsernameExists = false;
+
+        return;
+    }
+
+    fetch(
+        "check_member_account.php?type=" +
+        encodeURIComponent(type) +
+        "&value=" +
+        encodeURIComponent(value)
+    )
+    .then(response => response.json())
+    .then(data => {
+
+        if (type === "email") memberEmailExists = data.exists;
+        if (type === "username") memberUsernameExists = data.exists;
+
+        if (data.exists) {
+            statusElement.textContent = "Already exists";
+            statusElement.style.color = "red";
+        } else {
+            statusElement.textContent = "Available";
+            statusElement.style.color = "green";
+        }
+
+    })
+    .catch(error => {
+        console.error("Checking error:", error);
+    });
+}
+
+
+
+memberUsername.addEventListener("input", function() {
+
+    checkMemberField(
+        "username",
+        this.value,
+        memberUsernameStatus
+    );
+
+});
+
+
+memberEmail.addEventListener("input", function() {
+
+    checkMemberField(
+        "email",
+        this.value,
+        memberEmailStatus
+    );
+
+});
 </script>
+
 
 
 </body>

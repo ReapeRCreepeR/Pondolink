@@ -1,10 +1,8 @@
 <?php
-
 session_start();
 
 require_once "../db.php";
 
-// Make sure admin is logged in
 if (!isset($_SESSION['admin_id'])) {
     header("Location: ../../admin_login.php");
     exit;
@@ -12,410 +10,244 @@ if (!isset($_SESSION['admin_id'])) {
 
 $group_id = (int) $_SESSION['admin_id'];
 
+// Flash message from delete-cycle.php
+$message = $_SESSION['cycle_message'] ?? null;
+$messageType = $_SESSION['cycle_message_type'] ?? 'success';
+unset($_SESSION['cycle_message'], $_SESSION['cycle_message_type']);
 
-// Get all cycles belonging to this organization
+// All cycles for this organization
 $stmt = $conn->prepare("
-    SELECT
-        id,
-        name,
-        contribution_amount,
-        frequency,
-        start_date,
-        total_payout,
-        status,
-        created_at
+    SELECT id, name, contribution_amount, frequency,
+           start_date, total_payout, status, created_at
     FROM cycles
     WHERE group_id = ?
     ORDER BY id DESC
 ");
-
 $stmt->bind_param("i", $group_id);
 $stmt->execute();
-
 $cyclesResult = $stmt->get_result();
 
+// Prepare the slot query ONCE
+$slotStmt = $conn->prepare("
+    SELECT cs.slot_number, cs.scheduled_date, ml.fullname
+    FROM cycle_slots cs
+    INNER JOIN member_log ml ON cs.member_id = ml.id
+    WHERE cs.cycle_id = ?
+    ORDER BY cs.slot_number ASC
+");
+
+function formatDate(string $date, string $frequency, bool $long = false): string
+{
+    $withTime = ($frequency === '5_minutes');
+    if ($long) {
+        return date($withTime ? "F j, Y g:i A" : "F j, Y", strtotime($date));
+    }
+    return date($withTime ? "M j, Y g:i A" : "M j, Y", strtotime($date));
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-   <link rel="stylesheet" href="view-cycles.css">
+    <link rel="stylesheet" href="view-cycles.css">
     <link rel="stylesheet" href="../dashboard_adm.css">
-
-    <title>Document</title>
+    <title>My Cycles</title>
 </head>
 <body>
-    <div class="dashboard-container">
-        <!-- TOP NAVBAR --> 
-<?php include '../navbar.php'; ?>
+<div class="dashboard-container">
 
-        <div class="main-wrapper">
-            <!-- SIDEBAR MENU -->
-            <aside class="sidebar">
-                <ul class="menu">
-                    <br><br><br>
-                    <button class="menu-toggle-in" onclick="toggleSidebar()">☰</button>
-                    <?php include '../sidebar.php'; ?>
-    
-                </ul>
-            </aside>
-            
-            <button class="menu-toggle-out" onclick="toggleSidebar()">☰</button>
+    <!-- TOP NAVBAR -->
+    <?php include '../navbar.php'; ?>
 
+    <div class="main-wrapper">
 
-            <!-- MAIN CONTENT -->
-            <main class="content">
-                <br>
+        <!-- SIDEBAR -->
+        <aside class="sidebar">
+            <ul class="menu">
+                <br><br><br>
+                <button class="menu-toggle-in" onclick="toggleSidebar()">☰</button>
+                <?php include '../sidebar.php'; ?>
+            </ul>
+        </aside>
 
+        <button class="menu-toggle-out" onclick="toggleSidebar()">☰</button>
 
-<div class="container">
-
-<div class="group-box group-pending">
-    
+        <!-- MAIN CONTENT -->
+        <main class="content">
+            <br>
 
 
 
-    <div class="page-title">
+            <div class="container">
+                <div class="group-box group-pending">
 
-        <h1>My Cycles</h1>
-
-        
-        <p>
-            View your organization's paluwagan cycles and payout schedules.
-        </p>
-
-    </div>
-
-
-    <?php if ($cyclesResult->num_rows > 0): ?>
-
-
-        <?php while ($cycle = $cyclesResult->fetch_assoc()): ?>
-
-
-            <div class="cycle-card">
-
-
-                <!-- CYCLE NAME -->
-
-                <h2 class="cycle-name">
-
-                    <?= htmlspecialchars($cycle['name']) ?>
-
-                </h2>
-
-
-                <!-- CYCLE INFORMATION -->
-
-                <div class="cycle-info">
-
-
-                    <div class="info-box">
-
-                        <span class="info-label">
-                            Contribution
-                        </span>
-
-                        <span class="info-value">
-
-                            ₱<?= number_format(
-                                $cycle['contribution_amount'],
-                                2
-                            ) ?>
-
-                        </span>
-
+                    <div class="page-title">
+                        <h1>My Cycles</h1>
+                        <p>View your organization's paluwagan cycles and payout schedules.</p>
                     </div>
 
+                    <?php if ($cyclesResult->num_rows > 0): ?>
+                        <?php while ($cycle = $cyclesResult->fetch_assoc()): ?>
 
-                    <div class="info-box">
+                            <div class="cycle-card">
 
-                        <span class="info-label">
-                            Frequency
-                        </span>
+                                <h2 class="cycle-name"><?= htmlspecialchars($cycle['name']) ?></h2>
 
-                        <span class="info-value">
+                                <div class="cycle-info">
+                                    <div class="info-box">
+                                        <span class="info-label">Contribution</span>
+                                        <span class="info-value">₱<?= number_format($cycle['contribution_amount'], 2) ?></span>
+                                    </div>
 
-                            <?= ucfirst(
-                                htmlspecialchars(
-                                    $cycle['frequency']
-                                )
-                            ) ?>
+                                    <div class="info-box">
+                                        <span class="info-label">Frequency</span>
+                                        <span class="info-value"><?= ucfirst(htmlspecialchars($cycle['frequency'])) ?></span>
+                                    </div>
 
-                        </span>
+                                    <div class="info-box">
+                                        <span class="info-label">Start Date</span>
+                                        <span class="info-value">
+                                            <?= formatDate($cycle['start_date'], $cycle['frequency'], true) ?>
+                                        </span>
+                                    </div>
 
-                    </div>
+                                    <div class="info-box">
+                                        <span class="info-label">Total Payout</span>
+                                        <span class="info-value">₱<?= number_format($cycle['total_payout'], 2) ?></span>
+                                    </div>
 
+                                    <div class="info-box">
+                                        <span class="info-label">Status</span>
+                                        <span class="status"><?= htmlspecialchars($cycle['status']) ?></span>
+                                    </div>
+                                </div>
 
-                    <div class="info-box">
+                                <h3 class="schedule-title">Payout Schedule</h3>
 
-                        <span class="info-label">
-                            Start Date
-                        </span>
+                                <?php
+                                $slotStmt->bind_param("i", $cycle['id']);
+                                $slotStmt->execute();
+                                $slotsResult = $slotStmt->get_result();
+                                ?>
 
-                        <span class="info-value">
-                            <?php if ($cycle['frequency'] === '5_minutes'): ?>
-
-                                    <?= date(
-                                        "F j, Y g:i A",
-                                        strtotime($cycle['start_date'])
-                                    ) ?>
-
+                                <?php if ($slotsResult->num_rows > 0): ?>
+                                    <table class="schedule-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Slot</th>
+                                                <th>Member</th>
+                                                <th>Payout Date</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php while ($slot = $slotsResult->fetch_assoc()): ?>
+                                                <tr>
+                                                    <td><?= (int) $slot['slot_number'] ?></td>
+                                                    <td><?= htmlspecialchars($slot['fullname']) ?></td>
+                                                    <td><?= formatDate($slot['scheduled_date'], $cycle['frequency']) ?></td>
+                                                </tr>
+                                            <?php endwhile; ?>
+                                        </tbody>
+                                    </table>
                                 <?php else: ?>
-
-                                    <?= date(
-                                        "F j, Y",
-                                        strtotime($cycle['start_date'])
-                                    ) ?>
-
+                                    <p>No payout schedule found.</p>
                                 <?php endif; ?>
 
-                        </span>
+                                <div class="cycle-actions">
+                                    <a href="edit-cycle.php?id=<?= (int) $cycle['id'] ?>"
+                                       class="edit-cycle-btn">Edit Cycle</a>
 
+                                    <button type="button"
+                                            class="delete-cycle-btn"
+                                            onclick="showDeleteConfirmation(<?= (int) $cycle['id'] ?>)">
+                                        Delete Cycle
+                                    </button>
+                                </div>
+
+                            </div><!-- /.cycle-card -->
+
+                        <?php endwhile; ?>
+                    <?php else: ?>
+
+                        <div class="empty">
+                            <h3>No cycles yet</h3>
+                            <p>You haven't created any paluwagan cycles yet.</p>
+                        </div>
+
+                    <?php endif; ?>
+
+                </div><!-- /.group-box -->
+            </div><!-- /.container -->
+
+            <!-- DELETE CONFIRMATION -->
+            <div class="delete-overlay" id="deleteOverlay">
+                <div class="delete-dialog">
+                    <div class="delete-icon">!</div>
+                    <h3>Delete Cycle?</h3>
+                    <p>Are you sure you want to delete this cycle? This action cannot be undone.</p>
+
+                    <div class="delete-actions">
+                        <button type="button" class="cancel-delete-btn"
+                                onclick="closeDeleteConfirmation()">Cancel</button>
+
+                        <form action="delete-cycle.php" method="POST">
+                            <input type="hidden" name="cycle_id" id="deleteCycleId">
+                            <button type="submit" class="confirm-delete-btn">Yes, Delete</button>
+                        </form>
                     </div>
-
-
-                    <div class="info-box">
-
-                        <span class="info-label">
-                            Total Payout
-                        </span>
-
-                        <span class="info-value">
-
-                            ₱<?= number_format(
-                                $cycle['total_payout'],
-                                2
-                            ) ?>
-
-                        </span>
-
-                    </div>
-
-
-                    <div class="info-box">
-
-                        <span class="info-label">
-                            Status
-                        </span>
-
-                        <span class="status">
-
-                            <?= htmlspecialchars(
-                                $cycle['status']
-                            ) ?>
-
-                        </span>
-
-                    </div>
-
-
                 </div>
-
-
-                <!-- PAYOUT SCHEDULE -->
-
-                <h3 class="schedule-title">
-                    Payout Schedule
-                </h3>
-
-
-                <?php
-
-                $slotStmt = $conn->prepare("
-                    SELECT
-                        cs.slot_number,
-                        cs.scheduled_date,
-                        ml.fullname
-                    FROM cycle_slots cs
-
-                    INNER JOIN member_log ml
-                        ON cs.member_id = ml.id
-
-                    WHERE cs.cycle_id = ?
-
-                    ORDER BY cs.slot_number ASC
-                ");
-
-                $slotStmt->bind_param(
-                    "i",
-                    $cycle['id']
-                );
-
-                $slotStmt->execute();
-
-                $slotsResult =
-                    $slotStmt->get_result();
-
-                ?>
-
-
-                <?php if ($slotsResult->num_rows > 0): ?>
-
-
-                    <table class="schedule-table">
-
-                        <thead>
-
-                            <tr>
-
-                                <th>
-                                    Slot
-                                </th>
-
-                                <th>
-                                    Member
-                                </th>
-
-                                <th>
-                                    Payout Date
-                                </th>
-
-                            </tr>
-
-                        </thead>
-
-
-                        <tbody>
-
-
-                            <?php while (
-                                $slot = $slotsResult->fetch_assoc()
-                            ): ?>
-
-
-                                <tr>
-
-                                    <td>
-
-                                        <?= (int) $slot['slot_number'] ?>
-
-                                    </td>
-
-
-                                    <td>
-
-                                        <?= htmlspecialchars(
-                                            $slot['fullname']
-                                        ) ?>
-
-                                    </td>
-
-
-                                    <td>
-                                        <?php if ($cycle['frequency'] === '5_minutes'): ?>
-
-                                                <?= date(
-                                                    "M j, Y g:i A",
-                                                    strtotime($slot['scheduled_date'])
-                                                ) ?>
-
-                                            <?php else: ?>
-
-                                                <?= date(
-                                                    "M j, Y",
-                                                    strtotime($slot['scheduled_date'])
-                                                ) ?>
-
-                                            <?php endif; ?>
-
-                                    </td>
-
-                                </tr>
-
-
-                            <?php endwhile; ?>
-
-
-                        </tbody>
-
-                    </table>
-
-
-                <?php else: ?>
-
-
-                    <p>
-                        No payout schedule found.
-                    </p>
-
-
-                <?php endif; ?>
-
-                        <?php
-
-                        $slotStmt->close();
-
-                        ?>
-
-                        <div class="cycle-actions">
-
-                            <a
-                                href="edit-cycle.php?id=<?= (int) $cycle['id'] ?>"
-                                class="edit-cycle-btn"
-                            >
-                                Edit Cycle
-                            </a>
-
-                        </div>
-
-                        </div>
-
-
             </div>
 
+        </main>
+    </div><!-- /.main-wrapper -->
+</div><!-- /.dashboard-container -->
 
-        <?php endwhile; ?>
-
-
-    <?php else: ?>
-
-
-        <div class="empty">
-
-            <h3>No cycles yet</h3>
-
-            <p>
-                You haven't created any paluwagan cycles yet.
-            </p>
-
-        </div>
-
-
-    <?php endif; ?>
-
-</div>
-
-
-
-
-</div>
-
-</div>
-            </main>
-
-
+<?php if ($message): ?>
+    <div class="success-toast" id="successToast">
+        <span class="success-icon">✓</span>
+        <span><?php echo htmlspecialchars($message); ?></span>
+    </div>
+<?php endif; ?>
 <script>
-    document.addEventListener("DOMContentLoaded", function () {
-        var toast = document.getElementById("toast");
-        if (toast) {
-            setTimeout(function () {
-                toast.style.display = "none";
-            }, 3000);
-        }
-    });
+document.addEventListener("DOMContentLoaded", function () {
+    var toast = document.getElementById("toast");
+    if (toast) {
+        setTimeout(function () { toast.style.display = "none"; }, 3000);
+    }
+});
+
+const deleteOverlay = document.getElementById("deleteOverlay");
+const deleteCycleId = document.getElementById("deleteCycleId");
+
+function showDeleteConfirmation(cycleId) {
+    deleteCycleId.value = cycleId;
+    deleteOverlay.classList.add("show");
+}
+
+function closeDeleteConfirmation() {
+    deleteOverlay.classList.remove("show");
+}
+
+deleteOverlay.addEventListener("click", function (event) {
+    if (event.target === deleteOverlay) closeDeleteConfirmation();
+});
+
+
+const successToast = document.getElementById("successToast");
+
+if (successToast) {
+    successToast.classList.add("show");
+
+    setTimeout(function() {
+        successToast.classList.remove("show");
+        successToast.classList.add("hide");
+    }, 3000);
+}
 </script>
-
-
-     
 </body>
 </html>
-
 <?php
-
+$slotStmt->close();
 $stmt->close();
-
-$conn->close();
-
 ?>

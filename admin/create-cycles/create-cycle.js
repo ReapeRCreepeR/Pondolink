@@ -1,120 +1,75 @@
 /*
 =========================================
-ELEMENTS
+1. ELEMENTS
 =========================================
 */
-const cycleForm =
-    document.getElementById("cycleForm");
 
-const deposit =
-    document.getElementById("deposit");
+const cycleForm = document.getElementById("cycleForm");
+const deposit = document.getElementById("deposit");
+const memberCount = document.getElementById("member_count");
+const sahodAmount = document.getElementById("sahodAmount");
 
-const memberCount =
-    document.getElementById("member_count");
+const createdDate = document.getElementById("created_date");
+const cycleStart = document.getElementById("cycle_start");
+const startInfo = document.getElementById("startInfo");
 
-const sahodAmount =
-    document.getElementById("sahodAmount");
+const scheduleType = document.getElementById("schedule_type");
+const customDays = document.getElementById("custom_days");
 
-const createdDate =
-    document.getElementById("created_date");
+const customBox = document.getElementById("customBox");
+const testingBox = document.getElementById("testingBox");
+const testingStart = document.getElementById("testing_start");
 
-const cycleStart =
-    document.getElementById("cycle_start");
-
-const startInfo =
-    document.getElementById("startInfo");
-
-const scheduleType =
-    document.getElementById("schedule_type");
-
-const customDays =
-    document.getElementById("custom_days");
-
-const customBox =
-    document.getElementById("customBox");
-
-const testingBox =
-    document.getElementById("testingBox");
-
-const testingStart =
-    document.getElementById("testing_start");
-
-const scheduleSection =
-    document.getElementById("scheduleSection");
-
-const scheduleBody =
-    document.getElementById("scheduleBody");
-
-const scheduleDescription =
-    document.getElementById("scheduleDescription");
+const scheduleSection = document.getElementById("scheduleSection");
+const scheduleBody = document.getElementById("scheduleBody");
+const scheduleDescription = document.getElementById("scheduleDescription");
 
 
 /*
 =========================================
-MEMBER MODAL ELEMENTS
+2. MEMBER MODAL ELEMENTS
 =========================================
 */
 
-const memberModal =
-    document.getElementById("memberModal");
+const memberModal = document.getElementById("memberModal");
+const selectedSlotInfo = document.getElementById("selectedSlotInfo");
+const memberList = document.getElementById("memberList");
 
-const selectedSlotInfo =
-    document.getElementById("selectedSlotInfo");
-
-const memberList =
-    document.getElementById("memberList");
-
-const cancelMemberBtn =
-    document.getElementById("cancelMemberBtn");
-
-const confirmMemberBtn =
-    document.getElementById("confirmMemberBtn");
-
-
+const cancelMemberBtn = document.getElementById("cancelMemberBtn");
+const confirmMemberBtn = document.getElementById("confirmMemberBtn");
 
 
 /*
 =========================================
-SELECTED MEMBERS
+3. SELECTED MEMBERS
 =========================================
-
-Example:
-
-slotMembers[1] = 3
-
-Means:
-
-Slot 1 = Member ID 3
 */
 
 const slotMembers = {};
-
-
-/*
-=========================================
-CURRENT SLOT
-=========================================
-*/
 
 let currentSlot = null;
 
 
 /*
 =========================================
-CREATION DATE AND TIME
+4. CREATION DATE AND TIME
 =========================================
+
+The creation time stays fixed while
+the admin edits the schedule.
+
+All schedule dates are calculated
+from this time.
 */
 
-const createdAt =
-    new Date();
+const createdAt = new Date();
 
-createdDate.value =
-    formatDateTime(createdAt);
+createdDate.value = formatDateTime(createdAt);
 
 
 /*
 =========================================
-CALCULATE SAHOD
+5. CALCULATE SAHOD
 =========================================
 
 Sahod = Hulog × Member Count
@@ -132,246 +87,150 @@ function calculateSahod() {
         depositValue * memberValue;
 
     sahodAmount.textContent =
-        "₱" +
-        total.toLocaleString("en-PH");
+        "₱" + total.toLocaleString("en-PH");
 
 }
 
 
 /*
 =========================================
-DEPOSIT
+6. DEPOSIT INPUT
 =========================================
 */
 
-deposit.addEventListener(
-    "input",
-    function () {
+deposit.addEventListener("input", function () {
 
-        /*
-        Maximum = ₱5,000
-        */
-
-        if (
-            parseInt(deposit.value) > 5000
-        ) {
-
-            deposit.value = 5000;
-
-        }
-
-
-        /*
-        Minimum = ₱1
-        */
-
-        if (
-            parseInt(deposit.value) < 1 &&
-            deposit.value !== ""
-        ) {
-
-            deposit.value = 1;
-
-        }
-
-
-        calculateSahod();
-
+    if (parseInt(deposit.value) > 5000) {
+        deposit.value = 5000;
     }
-);
+
+    if (
+        parseInt(deposit.value) < 1 &&
+        deposit.value !== ""
+    ) {
+        deposit.value = 1;
+    }
+
+    calculateSahod();
+
+});
 
 
 /*
 =========================================
-MEMBER COUNT
+7. MEMBER COUNT INPUT
 =========================================
 */
 
-memberCount.addEventListener(
-    "input",
-    function () {
+memberCount.addEventListener("input", function () {
 
-        /*
-        Maximum = 10 members
-        */
-
-        if (
-            parseInt(memberCount.value) > 10
-        ) {
-
-            memberCount.value = 10;
-
-        }
-
-
-        /*
-        Minimum = 1 member
-        */
-
-        if (
-            parseInt(memberCount.value) < 1 &&
-            memberCount.value !== ""
-        ) {
-
-            memberCount.value = 1;
-
-        }
-
-
-        /*
-        =========================================
-        REMOVE SLOTS THAT NO LONGER EXIST
-        =========================================
-
-        Example:
-
-        Old count = 10
-        New count = 5
-
-        Automatically remove:
-
-        Slot 6
-        Slot 7
-        Slot 8
-        Slot 9
-        Slot 10
-        */
-
-        const newCount =
-            parseInt(memberCount.value) || 0;
-
-        Object.keys(slotMembers).forEach(
-            function (slot) {
-
-                if (
-                    parseInt(slot) > newCount
-                ) {
-
-                    delete slotMembers[slot];
-
-                }
-
-            }
-        );
-
-
-        calculateSahod();
-
-        generateSchedule();
-
+    if (parseInt(memberCount.value) > 10) {
+        memberCount.value = 10;
     }
-);
+
+    if (
+        parseInt(memberCount.value) < 1 &&
+        memberCount.value !== ""
+    ) {
+        memberCount.value = 1;
+    }
+
+    const newCount =
+        parseInt(memberCount.value) || 0;
+
+
+    /*
+    Remove assignments beyond
+    the current member count.
+    */
+
+    Object.keys(slotMembers).forEach(function (slot) {
+
+        if (parseInt(slot) > newCount) {
+            delete slotMembers[slot];
+        }
+
+    });
+
+    calculateSahod();
+    generateSchedule();
+
+});
 
 
 /*
 =========================================
-SCHEDULE TYPE
+8. SCHEDULE TYPE
 =========================================
 */
 
-scheduleType.addEventListener(
-    "change",
-    function () {
+scheduleType.addEventListener("change", function () {
 
-        customBox.style.display =
-            "none";
+    customBox.style.display = "none";
+    testingBox.style.display = "none";
 
-        testingBox.style.display =
-            "none";
-
-        customDays.value = "";
+    customDays.value = "";
 
 
-        /*
-        CUSTOM
-        */
+    /*
+    CUSTOM SCHEDULE
+    */
 
-        if (
-            this.value === "custom"
-        ) {
-
-            customBox.style.display =
-                "block";
-
-        }
-
-
-        /*
-        TESTING
-        */
-
-        if (
-            this.value === "5_minutes"
-        ) {
-
-            testingBox.style.display =
-                "block";
-
-        }
-
-
-        generateSchedule();
-
+    if (this.value === "custom") {
+        customBox.style.display = "block";
     }
-);
+
+
+    /*
+    TESTING SCHEDULE
+    */
+
+    if (this.value === "5_minutes") {
+        testingBox.style.display = "block";
+    }
+
+
+    generateSchedule();
+
+});
 
 
 /*
 =========================================
-CUSTOM DAYS
+9. CUSTOM DAYS
 =========================================
 */
 
-customDays.addEventListener(
-    "input",
-    function () {
+customDays.addEventListener("input", function () {
 
-        /*
-        Maximum = 30 days
-        */
-
-        if (
-            parseInt(customDays.value) > 30
-        ) {
-
-            customDays.value = 30;
-
-        }
-
-
-        generateSchedule();
-
+    if (parseInt(customDays.value) > 30) {
+        customDays.value = 30;
     }
-);
+
+    generateSchedule();
+
+});
 
 
 /*
 =========================================
-GET CYCLE START
+10. GET CYCLE START
 =========================================
 
 Weekly  = Creation + 7 days
-Monthly = Creation + 7 days
+Monthly = Creation + 1 month
 Custom  = Creation + 7 days
 Testing = Creation + 5 minutes
 */
 
 function getCycleStart() {
 
-    const type =
-        scheduleType.value;
+    const type = scheduleType.value;
 
-    const start =
-        new Date(createdAt);
+    const start = new Date(createdAt);
 
 
-    /*
-    WEEKLY
-    */
-
-    if (
-        type === "weekly"
-    ) {
+    if (type === "weekly") {
 
         start.setDate(
             start.getDate() + 7
@@ -379,14 +238,15 @@ function getCycleStart() {
 
     }
 
+    else if (type === "monthly") {
 
-    /*
-    MONTHLY
-    */
+        start.setMonth(
+            start.getMonth() + 1
+        );
 
-    else if (
-        type === "monthly"
-    ) {
+    }
+
+    else if (type === "custom") {
 
         start.setDate(
             start.getDate() + 7
@@ -394,29 +254,7 @@ function getCycleStart() {
 
     }
 
-
-    /*
-    CUSTOM
-    */
-
-    else if (
-        type === "custom"
-    ) {
-
-        start.setDate(
-            start.getDate() + 7
-        );
-
-    }
-
-
-    /*
-    5 MINUTES TESTING
-    */
-
-    else if (
-        type === "5_minutes"
-    ) {
+    else if (type === "5_minutes") {
 
         start.setMinutes(
             start.getMinutes() + 5
@@ -424,13 +262,11 @@ function getCycleStart() {
 
     }
 
-
     else {
 
         return null;
 
     }
-
 
     return start;
 
@@ -439,7 +275,7 @@ function getCycleStart() {
 
 /*
 =========================================
-MONTHLY PAYOUT
+11. MONTHLY PAYOUT
 =========================================
 
 Keeps the same day each month.
@@ -447,30 +283,25 @@ Keeps the same day each month.
 Example:
 
 January 31
-February → February 28
-March → March 31
+February 28
+March 31
 */
 
-function getMonthlyPayout(
-    cycleStartDate,
-    monthOffset
-) {
+function getMonthlyPayout(cycleStartDate, monthOffset) {
 
     const originalDay =
         cycleStartDate.getDate();
-
 
     const payout =
         new Date(cycleStartDate);
 
 
     /*
-    Move to first day first
+    Move to the first day
     to prevent date overflow.
     */
 
     payout.setDate(1);
-
 
     payout.setMonth(
         payout.getMonth() + monthOffset
@@ -478,7 +309,7 @@ function getMonthlyPayout(
 
 
     /*
-    Get last day of target month.
+    Get the last day of the month.
     */
 
     const lastDay =
@@ -490,17 +321,13 @@ function getMonthlyPayout(
 
 
     /*
-    Use original day if possible.
-    Otherwise use last day.
+    Use the original day if possible.
+    Otherwise use the month's last day.
     */
 
     payout.setDate(
-        Math.min(
-            originalDay,
-            lastDay
-        )
+        Math.min(originalDay, lastDay)
     );
-
 
     return payout;
 
@@ -509,7 +336,7 @@ function getMonthlyPayout(
 
 /*
 =========================================
-GET ASSIGNED MEMBER
+12. GET ASSIGNED MEMBER
 =========================================
 */
 
@@ -522,30 +349,19 @@ function getAssignedMember(slotNumber) {
         return null;
     }
 
-    return members.find(
-        function (member) {
+    return members.find(function (member) {
 
-            return member.id === memberId;
+        return Number(member.id) === Number(memberId);
 
-        }
-    ) || null;
+    }) || null;
 
 }
 
 
 /*
 =========================================
-GET NEXT AVAILABLE SLOT
+13. GET NEXT AVAILABLE SLOT
 =========================================
-
-The admin must assign slots in order.
-
-Example:
-
-Slot 1 filled
-Slot 2 empty
-
-Next slot = 2
 */
 
 function getNextAvailableSlot() {
@@ -553,18 +369,10 @@ function getNextAvailableSlot() {
     const count =
         parseInt(memberCount.value) || 0;
 
-    for (
-        let i = 1;
-        i <= count;
-        i++
-    ) {
+    for (let i = 1; i <= count; i++) {
 
-        if (
-            !slotMembers[i]
-        ) {
-
+        if (!slotMembers[i]) {
             return i;
-
         }
 
     }
@@ -576,32 +384,15 @@ function getNextAvailableSlot() {
 
 /*
 =========================================
-CHECK IF SLOT CAN BE EDITED
+14. CHECK IF SLOT CAN BE EDITED
 =========================================
-
-Rules:
-
-Slot 1 can always be edited.
-
-Slot 2 can only be edited if Slot 1
-already has a member.
-
-Slot 3 can only be edited if Slot 2
-already has a member.
-
-And so on.
 */
 
 function canEditSlot(slotNumber) {
 
-    if (
-        slotNumber === 1
-    ) {
-
+    if (slotNumber === 1) {
         return true;
-
     }
-
 
     return Boolean(
         slotMembers[slotNumber - 1]
@@ -612,36 +403,11 @@ function canEditSlot(slotNumber) {
 
 /*
 =========================================
-REMOVE SLOT AND EVERYTHING AFTER IT
+15. REMOVE SLOT
 =========================================
-
-This keeps the payout order continuous.
-
-Example:
-
-Slot 1 → David
-Slot 2 → Maria
-Slot 3 → Juan
-Slot 4 → Ana
-
-Remove Slot 2
-
-Result:
-
-Slot 1 → David
-Slot 2 → Empty
-Slot 3 → Empty
-Slot 4 → Empty
-
-The admin must assign Slot 2 again
-before continuing.
 */
-function removeSlotAndFollowing(slotNumber) {
 
-    /*
-    Remove ONLY this slot.
-    Keep all other assigned members.
-    */
+function removeSlotAndFollowing(slotNumber) {
 
     delete slotMembers[slotNumber];
 
@@ -652,38 +418,33 @@ function removeSlotAndFollowing(slotNumber) {
 
 /*
 =========================================
-GENERATE SCHEDULE
+16. GENERATE SCHEDULE
 =========================================
 */
-
 
 function generateSchedule() {
 
     const count =
-        parseInt(memberCount.value);
+        parseInt(memberCount.value) || 0;
 
     const type =
         scheduleType.value;
 
 
     /*
-    Require member count
-    and schedule type.
+    REQUIRE MEMBER COUNT
+    AND SCHEDULE TYPE
     */
 
-    if (
-        !count ||
-        !type
-    ) {
+    if (!count || !type) {
 
-        scheduleSection.style.display =
-            "none";
+        scheduleSection.style.display = "none";
 
-        cycleStart.value =
-            "";
+        cycleStart.value = "";
+        testingStart.value = "";
 
         startInfo.textContent =
-            "Weekly, Monthly, and Custom cycles start 7 days after creation.";
+            "Select a schedule type and enter the member count.";
 
         return;
 
@@ -691,15 +452,11 @@ function generateSchedule() {
 
 
     /*
-    Maximum 10 members
+    MAXIMUM MEMBER COUNT
     */
 
-    if (
-        count > 10
-    ) {
-
+    if (count > 10) {
         memberCount.value = 10;
-
     }
 
 
@@ -707,25 +464,17 @@ function generateSchedule() {
     CUSTOM VALIDATION
     */
 
-    if (
-        type === "custom"
-    ) {
+    if (type === "custom") {
 
         const days =
             parseInt(customDays.value);
 
+        if (!days || days < 7 || days > 30) {
 
-        if (
-            !days ||
-            days < 7 ||
-            days > 30
-        ) {
+            scheduleSection.style.display = "none";
 
-            scheduleSection.style.display =
-                "none";
-
-            cycleStart.value =
-                "";
+            cycleStart.value = "";
+            testingStart.value = "";
 
             startInfo.textContent =
                 "Enter a custom payout interval between 7 and 30 days.";
@@ -741,14 +490,11 @@ function generateSchedule() {
     GET CYCLE START
     */
 
-    const start =
-        getCycleStart();
-
+    const start = getCycleStart();
 
     if (!start) {
 
-        scheduleSection.style.display =
-            "none";
+        scheduleSection.style.display = "none";
 
         return;
 
@@ -764,14 +510,30 @@ function generateSchedule() {
 
 
     /*
+    DISPLAY TESTING START
+    */
+
+    if (type === "5_minutes") {
+
+        testingStart.value =
+            formatDateTime(start);
+
+    }
+
+    else {
+
+        testingStart.value = "";
+
+    }
+
+
+    /*
     =====================================
-    INFORMATION
+    SCHEDULE INFORMATION
     =====================================
     */
 
-    if (
-        type === "weekly"
-    ) {
+    if (type === "weekly") {
 
         startInfo.textContent =
             "The cycle starts 7 days after creation. Slot 1 is paid on the cycle start date, then every 7 days.";
@@ -781,32 +543,25 @@ function generateSchedule() {
 
     }
 
-
-    else if (
-        type === "monthly"
-    ) {
+    else if (type === "monthly") {
 
         startInfo.textContent =
-            "The cycle starts 7 days after creation. Slot 1 is paid on the cycle start date, then on the same day each month.";
+            "The cycle starts one month after creation. Slot 1 is paid on the cycle start date, then on the same day each month.";
 
         scheduleDescription.textContent =
             "Monthly payouts occur on the same day each month.";
 
     }
 
-
-    else if (
-        type === "custom"
-    ) {
+    else if (type === "custom") {
 
         const days =
             parseInt(customDays.value);
 
-
         startInfo.textContent =
-            "The cycle starts 7 days after creation. After the cycle starts, Slot 1 is paid after " +
+            "The cycle starts 7 days after creation. Slot 1 is paid " +
             days +
-            " days, then every " +
+            " days after the cycle starts, then every " +
             days +
             " days.";
 
@@ -817,14 +572,7 @@ function generateSchedule() {
 
     }
 
-
-    else if (
-        type === "5_minutes"
-    ) {
-
-        testingStart.value =
-            formatDateTime(start);
-
+    else if (type === "5_minutes") {
 
         startInfo.textContent =
             "The testing cycle starts exactly 5 minutes after creation.";
@@ -846,178 +594,124 @@ function generateSchedule() {
 
     /*
     =====================================
-    CREATE SLOTS
+    CREATE SCHEDULE SLOTS
     =====================================
     */
 
-    for (
-        let i = 0;
-        i < parseInt(memberCount.value);
-        i++
-    ) {
+    for (let i = 0; i < count; i++) {
 
-        const slotNumber =
-            i + 1;
-
+        const slotNumber = i + 1;
 
         let payoutDate;
 
 
         /*
-        =================================
         WEEKLY
-        =================================
         */
 
-        if (
-            type === "weekly"
-        ) {
+        if (type === "weekly") {
 
-            payoutDate =
-                new Date(start);
-
+            payoutDate = new Date(start);
 
             payoutDate.setDate(
-                payoutDate.getDate()
-                + (i * 7)
+                payoutDate.getDate() + (i * 7)
             );
 
         }
 
 
         /*
-        =================================
         MONTHLY
-        =================================
         */
 
-        else if (
-            type === "monthly"
-        ) {
+        else if (type === "monthly") {
 
             payoutDate =
-                getMonthlyPayout(
-                    start,
-                    i
-                );
+                getMonthlyPayout(start, i);
 
         }
 
 
         /*
-        =================================
         CUSTOM
-        =================================
         */
 
-        else if (
-            type === "custom"
-        ) {
+        else if (type === "custom") {
 
             const days =
                 parseInt(customDays.value);
 
-
-            payoutDate =
-                new Date(start);
-
+            payoutDate = new Date(start);
 
             payoutDate.setDate(
-                payoutDate.getDate()
-                + ((i + 1) * days)
+                payoutDate.getDate() + ((i + 1) * days)
             );
 
         }
 
 
         /*
-        =================================
-        5 MINUTES
-        =================================
+        TESTING
         */
 
-        else if (
-            type === "5_minutes"
-        ) {
+        else if (type === "5_minutes") {
 
-            payoutDate =
-                new Date(start);
-
+            payoutDate = new Date(start);
 
             payoutDate.setMinutes(
-                payoutDate.getMinutes()
-                + (i * 5)
+                payoutDate.getMinutes() + (i * 5)
             );
 
         }
 
 
         /*
-        =================================
-        FORMAT DATE
-        =================================
+        FORMAT PAYOUT DATE
         */
 
         let displayDate;
 
-
-        if (
-            type === "5_minutes"
-        ) {
+        if (type === "5_minutes") {
 
             displayDate =
-                formatDateTime(
-                    payoutDate
-                );
+                formatDateTime(payoutDate);
 
         }
 
         else {
 
             displayDate =
-                formatDateOnly(
-                    payoutDate
-                );
+                formatDateOnly(payoutDate);
 
         }
 
 
         /*
-        =================================
         FIND ASSIGNED MEMBER
-        =================================
         */
 
         const assignedMember =
-            getAssignedMember(
-                slotNumber
-            );
+            getAssignedMember(slotNumber);
 
 
         /*
-        =================================
-        MEMBER COLUMN
-        =================================
+        CREATE MEMBER COLUMN
         */
 
         let memberHTML;
 
 
         /*
-        =================================
         SLOT HAS MEMBER
-        =================================
         */
 
-        if (
-            assignedMember
-        ) {
+        if (assignedMember) {
 
             memberHTML = `
                 <div class="assigned-member">
 
                     <span>
-                        ${assignedMember.name}
+                        ${escapeHTML(assignedMember.name)}
                     </span>
 
                     <button
@@ -1043,24 +737,15 @@ function generateSchedule() {
 
 
         /*
-        =================================
         SLOT IS EMPTY
-        =================================
         */
 
         else {
 
-            /*
-            Only the NEXT slot can be selected.
-            */
-
             const nextSlot =
                 getNextAvailableSlot();
 
-
-            if (
-                slotNumber === nextSlot
-            ) {
+            if (slotNumber === nextSlot) {
 
                 memberHTML = `
                     <button
@@ -1073,11 +758,6 @@ function generateSchedule() {
                 `;
 
             }
-
-
-            /*
-            FUTURE SLOT
-            */
 
             else {
 
@@ -1093,14 +773,11 @@ function generateSchedule() {
 
 
         /*
-        =================================
         CREATE TABLE ROW
-        =================================
         */
 
         const row =
             document.createElement("tr");
-
 
         row.innerHTML = `
 
@@ -1118,44 +795,33 @@ function generateSchedule() {
 
         `;
 
-
         scheduleBody.appendChild(row);
 
     }
 
 
     /*
-    =====================================
     SHOW SCHEDULE
-    =====================================
     */
 
-    scheduleSection.style.display =
-        "block";
+    scheduleSection.style.display = "block";
 
 }
 
 
 /*
 =========================================
-OPEN MEMBER MODAL
+17. OPEN MEMBER MODAL
 =========================================
 */
 
-
-function openMemberModal(
-    slotNumber
-) {
+function openMemberModal(slotNumber) {
 
     /*
-    =====================================
     PREVENT SKIPPING SLOTS
-    =====================================
     */
 
-    if (
-        !canEditSlot(slotNumber)
-    ) {
+    if (!canEditSlot(slotNumber)) {
 
         alert(
             "Please assign a member to Slot " +
@@ -1168,313 +834,264 @@ function openMemberModal(
     }
 
 
-    currentSlot =
-        slotNumber;
-
+    currentSlot = slotNumber;
 
     selectedSlotInfo.textContent =
-        "Select a member for Slot " +
-        slotNumber;
-
+        "Select a member for Slot " + slotNumber;
 
     memberList.innerHTML = "";
 
 
     /*
-    =====================================
     GET MEMBERS ALREADY ASSIGNED
-    =====================================
     */
 
     const assignedMemberIds =
         Object.entries(slotMembers)
-            .filter(
-                function ([slot]) {
+            .filter(function ([slot]) {
 
-                    return (
-                        parseInt(slot) !==
-                        slotNumber
-                    );
+                return parseInt(slot) !== slotNumber;
 
-                }
-            )
-            .map(
-                function ([, memberId]) {
+            })
+            .map(function ([, memberId]) {
 
-                    return memberId;
+                return Number(memberId);
 
-                }
-            );
+            });
 
 
     /*
-    =====================================
     CREATE MEMBER OPTIONS
-    =====================================
     */
 
-    members.forEach(
-        function(member) {
-
-            /*
-            Don't allow the same member
-            in another slot.
-            */
-
-            if (
-                assignedMemberIds.includes(
-                    member.id
-                )
-            ) {
-
-                return;
-
-            }
-
-
-            const label =
-                document.createElement(
-                    "label"
-                );
-
-
-            label.className =
-                "member-option";
-
-
-            const radio =
-                document.createElement(
-                    "input"
-                );
-
-
-            radio.type =
-                "radio";
-
-
-            radio.name =
-                "selectedMember";
-
-
-            radio.value =
-                member.id;
-
-
-            /*
-            Keep existing selection checked
-            when changing a member.
-            */
-
-            if (
-                slotMembers[slotNumber] ===
-                member.id
-            ) {
-
-                radio.checked =
-                    true;
-
-            }
-
-
-            const name =
-                document.createTextNode(
-                    member.name
-                );
-
-
-            label.appendChild(
-                radio
-            );
-
-
-            label.appendChild(
-                name
-            );
-
-
-            memberList.appendChild(
-                label
-            );
-
-        }
-    );
-
-
-    /*
-    =====================================
-    SHOW MODAL
-    =====================================
-    */
-
-    memberModal.style.display =
-        "flex";
-
-}
-
-
-/*
-=========================================
-CONFIRM MEMBER
-=========================================
-*/
-
-confirmMemberBtn.addEventListener(
-    "click",
-    function() {
-
-        const selected =
-            document.querySelector(
-                'input[name="selectedMember"]:checked'
-            );
-
+    members.forEach(function (member) {
 
         /*
-        No member selected
+        PREVENT DUPLICATE ASSIGNMENTS
         */
 
         if (
-            !selected
+            assignedMemberIds.includes(Number(member.id))
         ) {
-
-            alert(
-                "Please select a member."
-            );
 
             return;
 
         }
 
 
-        /*
-        =====================================
-        SAVE MEMBER TO CURRENT SLOT
-        =====================================
-        */
+        const label =
+            document.createElement("label");
 
-        slotMembers[currentSlot] =
-            parseInt(
-                selected.value
-            );
+        label.className = "member-option";
 
 
-        /*
-        =====================================
-        REGENERATE TABLE
-        =====================================
-        */
+        const radio =
+            document.createElement("input");
 
-        generateSchedule();
+        radio.type = "radio";
+        radio.name = "selectedMember";
+        radio.value = member.id;
 
 
         /*
-        =====================================
-        CLOSE MODAL
-        =====================================
+        KEEP EXISTING SELECTION
         */
-
-        memberModal.style.display =
-            "none";
-
-
-        currentSlot =
-            null;
-
-    }
-);
-
-
-/*
-=========================================
-CANCEL MEMBER SELECTION
-=========================================
-*/
-
-cancelMemberBtn.addEventListener(
-    "click",
-    function() {
-
-        memberModal.style.display =
-            "none";
-
-        currentSlot =
-            null;
-
-    }
-);
-
-
-/*
-=========================================
-CLOSE MODAL WHEN CLICKING OUTSIDE
-=========================================
-*/
-
-memberModal.addEventListener(
-    "click",
-    function(event) {
 
         if (
-            event.target ===
-            memberModal
+            Number(slotMembers[slotNumber]) === Number(member.id)
         ) {
 
-            memberModal.style.display =
-                "none";
-
-            currentSlot =
-                null;
+            radio.checked = true;
 
         }
 
-    }
-);
+
+        const name =
+            document.createTextNode(member.name);
+
+
+        label.appendChild(radio);
+        label.appendChild(name);
+
+        memberList.appendChild(label);
+
+    });
+
+
+    /*
+    SHOW MODAL
+    */
+
+    memberModal.style.display = "flex";
+
+}
 
 
 /*
 =========================================
-FORMAT DATE ONLY
+18. CONFIRM MEMBER SELECTION
+=========================================
+*/
+
+confirmMemberBtn.addEventListener("click", function () {
+
+    const selected =
+        document.querySelector(
+            'input[name="selectedMember"]:checked'
+        );
+
+
+    if (!selected) {
+
+        alert("Please select a member.");
+
+        return;
+
+    }
+
+
+    /*
+    SAVE MEMBER
+    */
+
+    slotMembers[currentSlot] =
+        parseInt(selected.value);
+
+
+    /*
+    REFRESH SCHEDULE
+    */
+
+    generateSchedule();
+
+
+    /*
+    CLOSE MODAL
+    */
+
+    memberModal.style.display = "none";
+
+    currentSlot = null;
+
+});
+
+
+/*
+=========================================
+19. CANCEL MEMBER SELECTION
+=========================================
+*/
+
+cancelMemberBtn.addEventListener("click", function () {
+
+    memberModal.style.display = "none";
+
+    currentSlot = null;
+
+});
+
+
+/*
+=========================================
+20. CLOSE MODAL OUTSIDE CLICK
+=========================================
+*/
+
+memberModal.addEventListener("click", function (event) {
+
+    if (event.target === memberModal) {
+
+        memberModal.style.display = "none";
+
+        currentSlot = null;
+
+    }
+
+});
+
+
+/*
+=========================================
+21. FORMAT DATE ONLY
 =========================================
 */
 
 function formatDateOnly(date) {
 
-    return date.toLocaleDateString(
-        "en-US",
-        {
-            year: "numeric",
-            month: "short",
-            day: "numeric"
-        }
-    );
+    return date.toLocaleDateString("en-US", {
+
+        year: "numeric",
+        month: "short",
+        day: "numeric"
+
+    });
 
 }
 
 
 /*
 =========================================
-FORMAT DATE + TIME
+22. FORMAT DATE AND TIME
 =========================================
 */
 
 function formatDateTime(date) {
 
-    return date.toLocaleDateString(
-        "en-US",
-        {
-            year: "numeric",
-            month: "short",
-            day: "numeric"
-        }
-    )
-    +
-    " "
-    +
-    date.toLocaleTimeString(
-        "en-US",
-        {
-            hour: "numeric",
-            minute: "2-digit"
-        }
+    return date.toLocaleDateString("en-US", {
+
+        year: "numeric",
+        month: "short",
+        day: "numeric"
+
+    }) + " " + date.toLocaleTimeString("en-US", {
+
+        hour: "numeric",
+        minute: "2-digit"
+
+    });
+
+}
+
+
+/*
+=========================================
+23. FORMAT MYSQL DATE AND TIME
+=========================================
+
+Example:
+
+2026-11-04 09:28:35
+
+This format is sent to PHP.
+*/
+
+function formatMySQLDateTime(date) {
+
+    const year =
+        date.getFullYear();
+
+    const month =
+        String(date.getMonth() + 1).padStart(2, "0");
+
+    const day =
+        String(date.getDate()).padStart(2, "0");
+
+    const hours =
+        String(date.getHours()).padStart(2, "0");
+
+    const minutes =
+        String(date.getMinutes()).padStart(2, "0");
+
+    const seconds =
+        String(date.getSeconds()).padStart(2, "0");
+
+    return (
+        year + "-" +
+        month + "-" +
+        day + " " +
+        hours + ":" +
+        minutes + ":" +
+        seconds
     );
 
 }
@@ -1482,7 +1099,35 @@ function formatDateTime(date) {
 
 /*
 =========================================
-RAFFLE / ROLLETA
+24. ESCAPE MEMBER NAME
+=========================================
+
+Prevents HTML characters in member names
+from being interpreted as HTML.
+*/
+
+function escapeHTML(value) {
+
+    return String(value).replace(/[&<>"']/g, function (character) {
+
+        const characters = {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        };
+
+        return characters[character];
+
+    });
+
+}
+
+
+/*
+=========================================
+25. RAFFLE / ROLLETA
 =========================================
 */
 
@@ -1497,370 +1142,324 @@ function raffleSlots() {
 
 /*
 =========================================
-FORM VALIDATION
+26. FORM VALIDATION AND SUBMISSION
 =========================================
 */
 
-cycleForm.addEventListener(
-    "submit",
-    function(event) {
+cycleForm.addEventListener("submit", function (event) {
 
-        event.preventDefault();
-        
+    event.preventDefault();
 
-        /*
-        =====================================
-        CYCLE NAME
-        =====================================
-        */
 
-        const cycleName =
-            document
-                .getElementById("cycle_name")
-                .value
-                .trim();
+    /*
+    CYCLE NAME
+    */
 
+    const cycleName =
+        document.getElementById("cycle_name").value.trim();
 
-        if (
-            !cycleName
-        ) {
+    if (!cycleName) {
 
-            alert(
-                "Cycle name is empty."
-            );
+        alert("Cycle name is empty.");
 
-            document
-                .getElementById("cycle_name")
-                .focus();
+        document.getElementById("cycle_name").focus();
 
-            return;
+        return;
 
-        }
-
-
-        /*
-        =====================================
-        HULOG
-        =====================================
-        */
-
-        if (
-            !deposit.value
-        ) {
-
-            alert(
-                "Deposit (Hulog) is empty."
-            );
-
-            deposit.focus();
-
-            return;
-
-        }
-
-
-        const depositValue =
-            parseInt(
-                deposit.value
-            );
-
-
-        if (
-            depositValue < 1 ||
-            depositValue > 5000
-        ) {
-
-            alert(
-                "Deposit (Hulog) must be between ₱1 and ₱5,000."
-            );
-
-            deposit.focus();
-
-            return;
-
-        }
-
-
-        /*
-        =====================================
-        MEMBER COUNT
-        =====================================
-        */
-
-        if (
-            !memberCount.value
-        ) {
-
-            alert(
-                "Member count is empty."
-            );
-
-            memberCount.focus();
-
-            return;
-
-        }
-
-
-        const memberValue =
-            parseInt(
-                memberCount.value
-            );
-
-
-        if (
-            memberValue < 2 ||
-            memberValue > 10
-        ) {
-
-            alert(
-                "Member count must be between 2 and 10."
-            );
-
-            memberCount.focus();
-
-            return;
-
-        }
-
-
-        /*
-        =====================================
-        COUNT ASSIGNED MEMBERS
-        =====================================
-        */
-
-        const assignedSlots =
-            Object.keys(slotMembers)
-                .filter(
-                    function(slot) {
-
-                        return (
-                            slotMembers[slot] !== null &&
-                            slotMembers[slot] !== undefined
-                        );
-
-                    }
-                );
-
-
-        const assignedCount =
-            assignedSlots.length;
-
-
-        /*
-        =====================================
-        MEMBER COUNT MUST MATCH
-        ASSIGNED MEMBERS
-        =====================================
-        */
-
-        if (
-            memberValue !== assignedCount
-        ) {
-
-            alert(
-                "You selected " +
-                memberValue +
-                " members, but only " +
-                assignedCount +
-                " member" +
-                (assignedCount === 1 ? "" : "s") +
-                " have been assigned.\n\n" +
-                "Please change the member count to exactly " +
-                assignedCount +
-                " before creating the cycle."
-            );
-
-            memberCount.focus();
-
-            return;
-
-        }
-
-
-        /*
-        =====================================
-        SCHEDULE TYPE
-        =====================================
-        */
-
-        if (
-            !scheduleType.value
-        ) {
-
-            alert(
-                "Please select a schedule type."
-            );
-
-            scheduleType.focus();
-
-            return;
-
-        }
-
-
-        /*
-        =====================================
-        CUSTOM
-        =====================================
-        */
-
-        if (
-            scheduleType.value ===
-            "custom"
-        ) {
-
-            const days =
-                parseInt(
-                    customDays.value
-                );
-
-
-            if (
-                !days ||
-                days < 7 ||
-                days > 30
-            ) {
-
-                alert(
-                    "Custom payout interval must be between 7 and 30 days."
-                );
-
-                customDays.focus();
-
-                return;
-
-            }
-
-        }
-
-
-        /*
-        =====================================
-        CHECK MEMBER ASSIGNMENTS
-        =====================================
-        */
-
-        for (
-            let i = 1;
-            i <= memberValue;
-            i++
-        ) {
-
-            if (
-                !slotMembers[i]
-            ) {
-
-                alert(
-                    "Please select a member for Slot " +
-                    i +
-                    "."
-                );
-
-                return;
-
-            }
-
-        }
-
-
-        /*
-        =====================================
-        CHECK FOR DUPLICATE MEMBERS
-        =====================================
-        */
-
-        const assignedMemberIds =
-            Object.values(slotMembers);
-
-
-        const uniqueMemberIds =
-            new Set(
-                assignedMemberIds
-            );
-
-
-        if (
-            assignedMemberIds.length !==
-            uniqueMemberIds.size
-        ) {
-
-            alert(
-                "A member cannot be assigned to more than one slot."
-            );
-
-            return;
-
-        }
-
-
-        /*
-        =====================================
-        EVERYTHING IS VALID
-        =====================================
-        */
-
-    const cycleStartDate = new Date(cycleStart.value);
-    const formattedCycleStart =
-    cycleStartDate.getFullYear() +
-    "-" +
-    String(cycleStartDate.getMonth() + 1).padStart(2, "0") +
-    "-" +
-    String(cycleStartDate.getDate()).padStart(2, "0") +
-    " " +
-    String(cycleStartDate.getHours()).padStart(2, "0") +
-    ":" +
-    String(cycleStartDate.getMinutes()).padStart(2, "0") +
-    ":00";
-
-    const cycleData = {
-    cycle_name: cycleName,
-    deposit: depositValue,
-    member_count: memberValue,
-    schedule_type: scheduleType.value,
-    custom_days: scheduleType.value === "custom"
-        ? parseInt(customDays.value)
-        : null,
-        cycle_start: formattedCycleStart,
-    slot_members: slotMembers
-};
-
-fetch("save_cycle.php", {
-    method: "POST",
-    headers: {
-        "Content-Type": "application/json"
-    },
-    body: JSON.stringify(cycleData)
-})
-.then(function(response) {
-    return response.json();
-})
-.then(function(data) {
-
-    if (data.success) {
-        alert("Cycle created successfully!");
-        console.log("New Cycle ID:", data.cycle_id);
-    } else {
-        alert("Failed to create cycle:\n\n" + data.message);
     }
 
-})
-.catch(function(error) {
 
-    console.error(error);
+    /*
+    HULOG
+    */
 
-    alert("Something went wrong while saving the cycle.");
+    if (!deposit.value) {
+
+        alert("Deposit (Hulog) is empty.");
+
+        deposit.focus();
+
+        return;
+
+    }
+
+
+    const depositValue =
+        parseInt(deposit.value);
+
+    if (depositValue < 1 || depositValue > 5000) {
+
+        alert(
+            "Deposit (Hulog) must be between ₱1 and ₱5,000."
+        );
+
+        deposit.focus();
+
+        return;
+
+    }
+
+
+    /*
+    MEMBER COUNT
+    */
+
+    if (!memberCount.value) {
+
+        alert("Member count is empty.");
+
+        memberCount.focus();
+
+        return;
+
+    }
+
+
+    const memberValue =
+        parseInt(memberCount.value);
+
+    if (memberValue < 2 || memberValue > 10) {
+
+        alert(
+            "Member count must be between 2 and 10."
+        );
+
+        memberCount.focus();
+
+        return;
+
+    }
+
+
+    /*
+    COUNT ASSIGNED MEMBERS
+    */
+
+    const assignedSlots =
+        Object.keys(slotMembers).filter(function (slot) {
+
+            return (
+                slotMembers[slot] !== null &&
+                slotMembers[slot] !== undefined
+            );
+
+        });
+
+    const assignedCount =
+        assignedSlots.length;
+
+
+    /*
+    MEMBER COUNT MUST MATCH
+    ASSIGNED MEMBERS
+    */
+
+    if (memberValue !== assignedCount) {
+
+        alert(
+            "You selected " +
+            memberValue +
+            " members, but only " +
+            assignedCount +
+            " members have been assigned.\n\n" +
+            "Please assign all members before creating the cycle."
+        );
+
+        memberCount.focus();
+
+        return;
+
+    }
+
+
+    /*
+    SCHEDULE TYPE
+    */
+
+    if (!scheduleType.value) {
+
+        alert("Please select a schedule type.");
+
+        scheduleType.focus();
+
+        return;
+
+    }
+
+
+    /*
+    CUSTOM VALIDATION
+    */
+
+    if (scheduleType.value === "custom") {
+
+        const days =
+            parseInt(customDays.value);
+
+        if (!days || days < 7 || days > 30) {
+
+            alert(
+                "Custom payout interval must be between 7 and 30 days."
+            );
+
+            customDays.focus();
+
+            return;
+
+        }
+
+    }
+
+
+    /*
+    CHECK MEMBER ASSIGNMENTS
+    */
+
+    for (let i = 1; i <= memberValue; i++) {
+
+        if (!slotMembers[i]) {
+
+            alert(
+                "Please select a member for Slot " + i + "."
+            );
+
+            return;
+
+        }
+
+    }
+
+
+    /*
+    CHECK DUPLICATE MEMBERS
+    */
+
+    const assignedMemberIds =
+        Object.values(slotMembers);
+
+    const uniqueMemberIds =
+        new Set(assignedMemberIds);
+
+    if (assignedMemberIds.length !== uniqueMemberIds.size) {
+
+        alert(
+            "A member cannot be assigned to more than one slot."
+        );
+
+        return;
+
+    }
+
+
+    /*
+    GET THE SAME CYCLE START
+    USED BY THE SCHEDULE PREVIEW
+    */
+
+    const cycleStartDate =
+        getCycleStart();
+
+    if (!cycleStartDate) {
+
+        alert("Please select a valid schedule type.");
+
+        return;
+
+    }
+
+
+    /*
+    FORMAT DATE FOR MYSQL
+    */
+
+    const formattedCycleStart =
+        formatMySQLDateTime(cycleStartDate);
+
+
+    /*
+    PREPARE CYCLE DATA
+    */
+
+    const cycleData = {
+
+        cycle_name: cycleName,
+
+        deposit: depositValue,
+
+        member_count: memberValue,
+
+        schedule_type: scheduleType.value,
+
+        custom_days:
+            scheduleType.value === "custom"
+                ? parseInt(customDays.value)
+                : null,
+
+        cycle_start: formattedCycleStart,
+
+        slot_members: slotMembers
+
+    };
+
+
+    /*
+    SEND DATA TO PHP
+    */
+
+    fetch("save_cycle.php", {
+
+        method: "POST",
+
+        headers: {
+            "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify(cycleData)
+
+    })
+
+    .then(function (response) {
+
+        return response.json();
+
+    })
+
+    .then(function (data) {
+
+        if (data.success) {
+
+            alert("Cycle created successfully!");
+
+            window.location.assign(data.redirect);
+
+        }
+
+        else {
+
+            alert(
+                "Failed to create cycle:\n\n" + data.message
+            );
+
+        }
+
+    })
+
+    .catch(function (error) {
+
+        console.error(error);
+
+        alert(
+            "Something went wrong while saving the cycle."
+        );
+
+    });
 
 });
 
-    }
-);
-
 
 /*
 =========================================
-INITIAL SAHOD
+27. INITIAL CALCULATIONS
 =========================================
 */
 
@@ -1869,11 +1468,9 @@ calculateSahod();
 
 /*
 =========================================
-INITIAL SAHOD
+28. INCREASE MEMBER COUNT
 =========================================
 */
-
-calculateSahod();
 
 const decreaseMember =
     document.getElementById("decreaseMember");
@@ -1889,9 +1486,9 @@ increaseMember.addEventListener("click", function () {
 
     if (count < 10) {
 
-        memberCount.value =
-            count + 1;
+        memberCount.value = count + 1;
 
+        calculateSahod();
         generateSchedule();
 
     }
@@ -1899,44 +1496,44 @@ increaseMember.addEventListener("click", function () {
 });
 
 
-decreaseMember.addEventListener(
-    "click",
-    function () {
+/*
+=========================================
+29. DECREASE MEMBER COUNT
+=========================================
+*/
 
-        let count =
-            parseInt(memberCount.value) || 2;
+decreaseMember.addEventListener("click", function () {
 
+    let count =
+        parseInt(memberCount.value) || 2;
 
-        if (count > 2) {
+    if (count > 2) {
 
-            memberCount.value =
-                count - 1;
-
-
-            /*
-            Remove only slots beyond
-            the new member count.
-            */
-
-            Object.keys(slotMembers).forEach(
-                function (slot) {
-
-                    if (
-                        parseInt(slot) >
-                        parseInt(memberCount.value)
-                    ) {
-
-                        delete slotMembers[slot];
-
-                    }
-
-                }
-            );
+        memberCount.value = count - 1;
 
 
-            generateSchedule();
+        /*
+        REMOVE ASSIGNMENTS BEYOND
+        THE NEW MEMBER COUNT
+        */
 
-        }
+        Object.keys(slotMembers).forEach(function (slot) {
+
+            if (
+                parseInt(slot) >
+                parseInt(memberCount.value)
+            ) {
+
+                delete slotMembers[slot];
+
+            }
+
+        });
+
+
+        calculateSahod();
+        generateSchedule();
 
     }
-);
+
+});
