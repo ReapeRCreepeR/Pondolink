@@ -121,7 +121,7 @@ $members_result = $stmt2->get_result();
         padding:30px 30px 20px 30px !important;
     }
 }
-@media (min-width: 769px) and (max-width: 1441px) {
+@media (min-width: 769px) and (max-width: 2560px) {
     .content {
     margin-left: 260px;
     width: calc(100% - 260px);

@@ -1,6 +1,9 @@
 
 <?php
 session_start();
+if (empty($_SESSION['logout_csrf_token'])) {
+    $_SESSION['logout_csrf_token'] = bin2hex(random_bytes(32));
+}
 require_once '../../paluwagan.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
@@ -164,10 +167,129 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
             $stmt->close();
 
-            $conn->commit();
+            
+$conn->commit();
 
-            $message = "Organizer approved successfully! Admin ID: " . $new_admin_id;
-            $message_type = "success";
+/*
+|--------------------------------------------------------------------------
+| SEND APPROVAL EMAIL THROUGH BREVO
+|--------------------------------------------------------------------------
+*/
+
+$emailSent = false;
+
+try {
+
+    $mail = new PHPMailer(true);
+
+    $mail->isSMTP();
+    $mail->Host       = 'smtp-relay.brevo.com';
+    $mail->SMTPAuth   = true;
+                    $mail->Username   = 'b8d659001@smtp-brevo.com';
+                        $mail->Password   = 'xsmtpsib-37195a9b8b0f79632ca3febc269a18842871eada36fa810139ba8003e18b89a3-Hoiw3EUqo4cgjmHM';
+
+    $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+    $mail->Port       = 587;
+
+    $mail->setFrom(
+        'pondolink0101@gmail.com',
+        'PondoLink'
+    );
+
+    $mail->addAddress(
+        $application['adm_email'],
+        $application['adm_fname']
+    );
+
+    $mail->isHTML(true);
+
+    $mail->Subject = 'Congratulations! Your PondoLink Organizer Application Has Been Approved';
+
+    $adminName = htmlspecialchars(
+        $application['adm_fname'],
+        ENT_QUOTES,
+        'UTF-8'
+    );
+
+    $organizationName = htmlspecialchars(
+        $application['org_name'],
+        ENT_QUOTES,
+        'UTF-8'
+    );
+
+    $mail->Body = "
+        <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 25px; border: 1px solid #ddd; border-radius: 10px;'>
+
+            <h2 style='color: #174c35;'>
+                Congratulations, Your Application Has Been Approved!
+            </h2>
+
+            <p>Hello <strong>{$adminName}</strong>,</p>
+
+            <p>
+                We are pleased to inform you that your organizer
+                application for <strong>{$organizationName}</strong>
+                has been successfully approved.
+            </p>
+
+            <div style='background: #d4edda; padding: 15px; border-radius: 8px; color: #155724;'>
+                <strong>Application Status: APPROVED</strong>
+            </div>
+
+            <p>
+                Your PondoLink organizer account is now active.
+                You may now log in using the username and password
+                you provided during registration.
+            </p>
+
+            <p>
+                Thank you for choosing PondoLink!
+            </p>
+
+            <p>
+                Best regards,<br>
+                <strong>PondoLink Team</strong>
+            </p>
+
+        </div>
+    ";
+
+    $mail->AltBody =
+        "Hello {$application['adm_fname']},\n\n" .
+        "Congratulations! Your organizer application for " .
+        "{$application['org_name']} has been approved.\n\n" .
+        "Your PondoLink organizer account is now active.\n" .
+        "You may now log in using your registered username and password.\n\n" .
+        "PondoLink Team";
+
+    $mail->send();
+
+    $emailSent = true;
+
+} catch (Throwable $mailError) {
+
+    error_log(
+        'PondoLink approval email failed: ' .
+        $mailError->getMessage()
+    );
+}
+
+if ($emailSent) {
+
+    $message = "Organizer approved successfully! Admin ID: " .
+               $new_admin_id .
+               ". Acceptance email sent.";
+
+} else {
+
+    $message = "Organizer approved successfully! Admin ID: " .
+               $new_admin_id .
+               ". However, the acceptance email could not be sent.";
+
+}
+
+$message_type = "success";
+
 
         } catch (Throwable $e) {
 
@@ -628,12 +750,14 @@ $result = $conn->query($sql);
 
 
         <!-- LOGOUT -->
-
-        <form action="logout.php" method="post" style="display:inline;">
-
-            <button type="submit" class="logout-btn">
-                Logout
-            </button>
+  <form action="../logout.php" method="POST">
+    <input
+        type="hidden"
+        name="csrf_token"
+        value="<?php echo htmlspecialchars($_SESSION['logout_csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"
+    >
+    <button type="submit" class="logout-btn">Logout</button>
+</form>
 
         </form>
 

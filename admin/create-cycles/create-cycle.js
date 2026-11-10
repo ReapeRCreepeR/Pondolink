@@ -1131,13 +1131,7 @@ function escapeHTML(value) {
 =========================================
 */
 
-function raffleSlots() {
 
-    alert(
-        "Raffle / Rolleta feature will be added next."
-    );
-
-}
 
 
 /*

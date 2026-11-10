@@ -1,482 +1,334 @@
-<!-- ADMIN / MEMBER DATABASE PROCESSING -->
-
 <?php
-
 session_start();
-require_once 'paluwagan.php';
-require_once __DIR__ . '/includes/rate_limit.php';
-$error = '';
-$success = '';
 
+require_once __DIR__ . '/paluwagan.php';
+require_once __DIR__ . '/includes/rate_limit.php';
+require_once __DIR__ . '/includes/redirect_helper.php';
+
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
+$error = '';
 $admin_login_error = '';
 $member_login_error = '';
+$admin_login_wait = 0;
+$member_login_wait = 0;
+
+$terms_version = '1.0';
+$privacy_version = '1.0';
+
+function connectDatabase(): mysqli|false
+{
+    try {
+        $conn = new mysqli('localhost', 'root', '', 'paluwagan');
+        $conn->set_charset('utf8mb4');
+        return $conn;
+    } catch (mysqli_sql_exception $e) {
+        error_log('Database connection error: ' . $e->getMessage());
+        return false;
+    }
+}
+
+function e($value): string
+{
+    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+}
+
+function validCsrfToken(): bool
+{
+    return isset($_POST['csrf_token'], $_SESSION['csrf_token'])
+        && is_string($_POST['csrf_token'])
+        && hash_equals($_SESSION['csrf_token'], $_POST['csrf_token']);
+}
+
+function saveTermsAcceptance(
+    mysqli $conn,
+    string $userType,
+    ?int $memberId,
+    ?int $adminId,
+    ?int $verificationId,
+    string $termsVersion,
+    string $privacyVersion
+): void {
+    $stmt = $conn->prepare(
+        "INSERT INTO terms_acceptance
+            (user_type, member_id, admin_id, verification_id,
+             terms_version, privacy_version, accepted)
+         VALUES (?, ?, ?, ?, ?, ?, 1)"
+    );
+
+    $stmt->bind_param(
+        'siiiss',
+        $userType,
+        $memberId,
+        $adminId,
+        $verificationId,
+        $termsVersion,
+        $privacyVersion
+    );
+
+    $stmt->execute();
+    $stmt->close();
+}
 
 /*
 |--------------------------------------------------------------------------
-| DATABASE CONNECTION
+| CSRF TOKEN
 |--------------------------------------------------------------------------
 */
 
-function connectDatabase() {
-    $conn = new mysqli("localhost", "root", "", "paluwagan");
-
-    if ($conn->connect_error) {
-        return false;
-    }
-
-    $conn->set_charset("utf8mb4");
-
-    return $conn;
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
-
 
 /*
 |--------------------------------------------------------------------------
-| POST PROCESSING
+| FORM PROCESSING
 |--------------------------------------------------------------------------
 */
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $formType = $_POST['form_type'] ?? '';
 
-    $form_type = $_POST['form_type'] ?? '';
+    if (!validCsrfToken()) {
+        $error = 'Your session expired or the form was invalid. Please refresh and try again.';
+    } elseif ($formType === 'admin_signup') {
 
+        $org_name = trim($_POST['org_name'] ?? '');
+        $org_type = trim($_POST['org_type'] ?? '');
+        $date_est = trim($_POST['date_est'] ?? '');
+        $adm_fname = trim($_POST['adm_fname'] ?? '');
+        $adm_bday = trim($_POST['adm_bday'] ?? '');
+        $adm_role = trim($_POST['adm_role'] ?? '');
+        $adm_email = trim($_POST['adm_email'] ?? '');
+        $adm_num = trim($_POST['adm_num'] ?? '');
+        $adm_alt = trim($_POST['adm_alt'] ?? '');
+        $adm_country = trim($_POST['adm_country'] ?? '');
+        $adm_province = trim($_POST['adm_province'] ?? '');
+        $adm_city = trim($_POST['adm_city'] ?? '');
+        $adm_brgy = trim($_POST['adm_brgy'] ?? '');
+        $adm_usern = trim($_POST['adm_usern'] ?? '');
+        $adm_pass = $_POST['adm_pass'] ?? '';
+        $confirm_pass = $_POST['confirm_pass'] ?? '';
+        $id_type = trim($_POST['id_type'] ?? '');
 
-    /*
-    |--------------------------------------------------------------------------
-    | ADMIN SIGNUP
-    |--------------------------------------------------------------------------
-    */
-/*
-|--------------------------------------------------------------------------
-| ADMIN SIGNUP
-|--------------------------------------------------------------------------
-*/
+        $acceptedTerms = ($_POST['accept_terms'] ?? '') === '1';
+        $termsRead = ($_POST['terms_read'] ?? '') === '1';
+        $privacyRead = ($_POST['privacy_read'] ?? '') === '1';
 
-if ($form_type === 'admin_signup') {
+        $id_document = $_FILES['id_document'] ?? null;
 
-    $org_name     = trim($_POST['org_name'] ?? '');
-    $org_type     = trim($_POST['org_type'] ?? '');
-    $date_est     = trim($_POST['date_est'] ?? '');
-
-    $adm_fname    = trim($_POST['adm_fname'] ?? '');
-    $adm_bday     = trim($_POST['adm_bday'] ?? '');
-    $adm_role     = trim($_POST['adm_role'] ?? '');
-
-    $adm_email    = trim($_POST['adm_email'] ?? '');
-    $adm_num      = trim($_POST['adm_num'] ?? '');
-    $adm_alt      = trim($_POST['adm_alt'] ?? '');
-
-    $adm_country  = trim($_POST['adm_country'] ?? '');
-    $adm_province = trim($_POST['adm_province'] ?? '');
-    $adm_city     = trim($_POST['adm_city'] ?? '');
-    $adm_brgy     = trim($_POST['adm_brgy'] ?? '');
-
-    $adm_usern    = trim($_POST['adm_usern'] ?? '');
-    $adm_pass     = $_POST['adm_pass'] ?? '';
-    $confirm_pass = $_POST['confirm_pass'] ?? '';
-
-    $id_type      = trim($_POST['id_type'] ?? '');
-    $id_document  = $_FILES['id_document'] ?? null;
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | VALIDATION
-    |--------------------------------------------------------------------------
-    */
-
-    if (
-        empty($org_name) ||
-        empty($org_type) ||
-        empty($adm_fname) ||
-        empty($adm_email) ||
-        empty($adm_usern) ||
-        empty($adm_pass) ||
-        empty($confirm_pass) ||
-        empty($id_type)
-    ) {
-
-        $error = "Please fill in all required fields.";
-
-    } elseif ($adm_pass !== $confirm_pass) {
-
-        $error = "Passwords do not match.";
-
-    } elseif (strlen($adm_pass) < 6) {
-
-        $error = "Password must be at least 6 characters long.";
-
-    } elseif (!$id_document || $id_document['error'] !== UPLOAD_ERR_OK) {
-
-        $error = "Please upload a valid government-issued ID.";
-
-    } else {
-
-        /*
-        |--------------------------------------------------------------------------
-        | DATABASE CONNECTION
-        |--------------------------------------------------------------------------
-        */
-
-        $conn = connectDatabase();
-
-        if (!$conn) {
-
-            $error = "Database connection failed.";
-
+        if (
+            $org_name === '' || $org_type === '' || $adm_fname === '' ||
+            $adm_email === '' || $adm_usern === '' || $adm_pass === '' ||
+            $confirm_pass === '' || $id_type === ''
+        ) {
+            $error = 'Please fill in all required fields.';
+        } elseif (!filter_var($adm_email, FILTER_VALIDATE_EMAIL)) {
+            $error = 'Please enter a valid email address.';
+        } elseif (!$acceptedTerms || !$termsRead || !$privacyRead) {
+            $error = 'Please read both policies and accept the agreement before registering.';
+        } elseif ($adm_pass !== $confirm_pass) {
+            $error = 'Passwords do not match.';
+        } elseif (strlen($adm_pass) < 6) {
+            $error = 'Password must be at least 6 characters long.';
+        } elseif (!$id_document || $id_document['error'] !== UPLOAD_ERR_OK) {
+            $error = 'Please upload a valid government-issued ID.';
+        } elseif ($id_document['size'] > 5 * 1024 * 1024) {
+            $error = 'The ID image must not exceed 5 MB.';
+        } elseif (!is_uploaded_file($id_document['tmp_name'])) {
+            $error = 'The uploaded ID file is invalid.';
         } else {
+            $conn = connectDatabase();
 
-            /*
-            |--------------------------------------------------------------------------
-            | CHECK DUPLICATE USERNAME / EMAIL
-            | CHECK BOTH APPROVED ADMINS AND PENDING APPLICATIONS
-            |--------------------------------------------------------------------------
-            */
-
-                    $check = $conn->prepare(
-                        "SELECT id
-                        FROM admin_log
-                        WHERE adm_usern = ? OR adm_email = ?
-                        
-                        UNION ALL
-                        
-                        SELECT id
-                        FROM admin_verifications
-                        WHERE (adm_usern = ? OR adm_email = ?)
-                        AND verification_status <> 'rejected'
-                        
-                        LIMIT 1"
-                    );
-
-            if (!$check) {
-
-                $error = "Database error: " . $conn->error;
-
+            if (!$conn) {
+                $error = 'Database connection failed. Please try again.';
             } else {
+                $uploadedPath = null;
 
-                $check->bind_param(
-                    "ssss",
-                    $adm_usern,
-                    $adm_email,
-                    $adm_usern,
-                    $adm_email
-                );
-
-                $check->execute();
-
-                $result = $check->get_result();
-
-
-                    if ($result->num_rows > 0) {
-                        header("Location: homepage.php?signup_error=exists");
-                        exit();
-                    }else {
-
-                    /*
-                    |--------------------------------------------------------------------------
-                    | HASH PASSWORD
-                    |--------------------------------------------------------------------------
-                    */
-
-                    $hashed_pass = password_hash(
-                        $adm_pass,
-                        PASSWORD_DEFAULT
+                try {
+                    $check = $conn->prepare(
+                        "SELECT id FROM admin_log
+                         WHERE adm_usern = ? OR adm_email = ?
+                         UNION ALL
+                         SELECT id FROM admin_verifications
+                         WHERE (adm_usern = ? OR adm_email = ?)
+                           AND verification_status <> 'rejected'
+                         LIMIT 1"
                     );
 
+                    $check->bind_param(
+                        'ssss',
+                        $adm_usern,
+                        $adm_email,
+                        $adm_usern,
+                        $adm_email
+                    );
 
-                    /*
-                    |--------------------------------------------------------------------------
-                    | CREATE UPLOAD DIRECTORY
-                    |--------------------------------------------------------------------------
-                    */
+                    $check->execute();
+                    $exists = $check->get_result()->num_rows > 0;
+                    $check->close();
 
-                    $upload_dir = __DIR__ . "/uploads/admin_ids/";
+                    if ($exists) {
+                        $error = 'That admin username or email is already registered or awaiting approval.';
+                    } else {
+                        $finfo = new finfo(FILEINFO_MIME_TYPE);
+                        $mime = $finfo->file($id_document['tmp_name']);
 
-                    if (!is_dir($upload_dir)) {
+                        $allowedMime = [
+                            'image/jpeg' => 'jpg',
+                            'image/png' => 'png'
+                        ];
 
-                        if (!mkdir($upload_dir, 0755, true)) {
+                        if (!isset($allowedMime[$mime])) {
+                            $error = 'Only genuine JPG, JPEG, and PNG image files are allowed.';
+                        } else {
+                            $uploadDir = __DIR__ . '/uploads/admin_ids/';
 
-                            $error = "Could not create ID upload folder.";
+                            if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true)) {
+                                throw new RuntimeException('Could not create the ID upload folder.');
+                            }
 
+                            $fileName = 'pending_' . bin2hex(random_bytes(16)) . '.' . $allowedMime[$mime];
+                            $uploadedPath = 'uploads/admin_ids/' . $fileName;
+                            $fullPath = __DIR__ . '/' . $uploadedPath;
+
+                            if (!move_uploaded_file($id_document['tmp_name'], $fullPath)) {
+                                throw new RuntimeException('The ID image could not be uploaded.');
+                            }
+
+                            $hashedPass = password_hash($adm_pass, PASSWORD_DEFAULT);
+
+                            $conn->begin_transaction();
+
+                            $insert = $conn->prepare(
+                                "INSERT INTO admin_verifications
+                                (org_name, org_type, date_est, adm_fname, adm_bday,
+                                 adm_role, adm_email, adm_num, adm_alt, adm_country,
+                                 adm_province, adm_city, adm_brgy, adm_usern, adm_pass,
+                                 admin_id, id_type, id_document, verification_status)
+                                 VALUES (?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, ?, ?,
+                                         ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'pending')"
+                            );
+
+                            $insert->bind_param(
+                                'sssssssssssssssss',
+                                $org_name,
+                                $org_type,
+                                $date_est,
+                                $adm_fname,
+                                $adm_bday,
+                                $adm_role,
+                                $adm_email,
+                                $adm_num,
+                                $adm_alt,
+                                $adm_country,
+                                $adm_province,
+                                $adm_city,
+                                $adm_brgy,
+                                $adm_usern,
+                                $hashedPass,
+                                $id_type,
+                                $uploadedPath
+                            );
+
+                            $insert->execute();
+                            $verificationId = (int)$conn->insert_id;
+                            $insert->close();
+
+                            saveTermsAcceptance(
+                                $conn,
+                                'admin',
+                                null,
+                                null,
+                                $verificationId,
+                                $terms_version,
+                                $privacy_version
+                            );
+
+                            $conn->commit();
+                            $conn->close();
+
+                            header('Location: homepage.php?signup=pending');
+                            exit;
+                        }
+                    }
+                } catch (Throwable $e) {
+                    try {
+                        $conn->rollback();
+                    } catch (Throwable $ignored) {
+                    }
+
+                    if ($uploadedPath !== null) {
+                        $fullPath = __DIR__ . '/' . $uploadedPath;
+                        if (is_file($fullPath)) {
+                            unlink($fullPath);
                         }
                     }
 
+                    error_log('Admin signup error: ' . $e->getMessage());
 
-                    /*
-                    |--------------------------------------------------------------------------
-                    | PROCESS ID UPLOAD
-                    |--------------------------------------------------------------------------
-                    */
-
-                    if (empty($error)) {
-
-                        $original_name = $id_document['name'];
-                        $tmp_name      = $id_document['tmp_name'];
-
-                        $extension = strtolower(
-                            pathinfo(
-                                $original_name,
-                                PATHINFO_EXTENSION
-                            )
-                        );
-
-
-                        /*
-                        |--------------------------------------------------------------------------
-                        | ALLOWED FILE TYPES
-                        |--------------------------------------------------------------------------
-                        */
-
-                        $allowed_extensions = [
-                            'jpg',
-                            'jpeg',
-                            'png'
-                        ];
-
-
-                        if (!in_array($extension, $allowed_extensions)) {
-
-                            $error =
-                                "Only JPG, JPEG, and PNG files are allowed.";
-
-                        } else {
-
-                            /*
-                            |--------------------------------------------------------------------------
-                            | TEMPORARY FILE NAME
-                            |--------------------------------------------------------------------------
-                            | We don't have admin_log ID yet.
-                            | So we use the verification ID after insertion.
-                            |--------------------------------------------------------------------------
-                            */
-
-                            $temp_file_name =
-                                "pending_" .
-                                time() .
-                                "_" .
-                                bin2hex(random_bytes(5)) .
-                                "." .
-                                $extension;
-
-
-                            $file_path =
-                                "uploads/admin_ids/" .
-                                $temp_file_name;
-
-
-                            $full_file_path =
-                                __DIR__ . "/" .
-                                $file_path;
-
-
-                            /*
-                            |--------------------------------------------------------------------------
-                            | MOVE UPLOADED FILE
-                            |--------------------------------------------------------------------------
-                            */
-
-                            if (
-                                move_uploaded_file(
-                                    $tmp_name,
-                                    $full_file_path
-                                )
-                            ) {
-
-                                /*
-                                |--------------------------------------------------------------------------
-                                | INSERT APPLICATION INTO ADMIN_VERIFICATIONS
-                                |--------------------------------------------------------------------------
-                                |
-                                | IMPORTANT:
-                                | admin_id is NULL because this person
-                                | is NOT an approved admin yet.
-                                |
-                                */
-
-                                $verification = $conn->prepare(
-                                    "INSERT INTO admin_verifications
-                                    (
-                                        org_name,
-                                        org_type,
-                                        date_est,
-                                        adm_fname,
-                                        adm_bday,
-                                        adm_role,
-                                        adm_email,
-                                        adm_num,
-                                        adm_alt,
-                                        adm_country,
-                                        adm_province,
-                                        adm_city,
-                                        adm_brgy,
-                                        adm_usern,
-                                        adm_pass,
-                                        admin_id,
-                                        id_type,
-                                        id_document,
-                                        verification_status
-                                    )
-                                    VALUES
-                                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'pending')"
-                                );
-
-
-                                if (!$verification) {
-
-                                    $error =
-                                        "Verification database error: " .
-                                        $conn->error;
-
-                                } else {
-
-                                    $verification->bind_param(
-                                        "sssssssssssssssss",
-                                        $org_name,
-                                        $org_type,
-                                        $date_est,
-                                        $adm_fname,
-                                        $adm_bday,
-                                        $adm_role,
-                                        $adm_email,
-                                        $adm_num,
-                                        $adm_alt,
-                                        $adm_country,
-                                        $adm_province,
-                                        $adm_city,
-                                        $adm_brgy,
-                                        $adm_usern,
-                                        $hashed_pass,
-                                        $id_type,
-                                        $file_path
-                                    );
-
-
-                                    /*
-                                    |--------------------------------------------------------------------------
-                                    | SAVE APPLICATION
-                                    |--------------------------------------------------------------------------
-                                    */
-
-                                    if ($verification->execute()) {
-
-                                        /*
-                                        |--------------------------------------------------------------------------
-                                        | SUCCESS
-                                        |--------------------------------------------------------------------------
-                                        */
-
-                                        header(
-                                            "Location: homepage.php?signup=pending"
-                                        );
-
-                                        exit();
-
-                                    } else {
-
-                                        $error =
-                                            "Verification could not be saved: " .
-                                            $verification->error;
-                                    }
-
-                                    $verification->close();
-                                }
-
-                            } else {
-
-                                $error =
-                                    "The ID file could not be uploaded.";
-                            }
-                        }
+                    if ($error === '') {
+                        $error = 'Admin registration could not be completed. Please try again.';
                     }
                 }
 
-                $check->close();
+                $conn->close();
             }
-
-            $conn->close();
         }
-    }
-}
 
-    /*
-    |--------------------------------------------------------------------------
-    | MEMBER SIGNUP
-    |--------------------------------------------------------------------------
-    */
+    } elseif ($formType === 'member_signup') {
 
+        $fullname = trim($_POST['fullname'] ?? '');
+        $email = trim($_POST['email'] ?? '');
+        $username = trim($_POST['username'] ?? '');
+        $mobile = trim($_POST['mobile'] ?? '');
+        $password = $_POST['password'] ?? '';
+        $confirm = $_POST['confirm_password'] ?? '';
 
-elseif ($form_type === 'member_signup') {
+        $acceptedTerms = ($_POST['accept_terms'] ?? '') === '1';
+        $termsRead = ($_POST['terms_read'] ?? '') === '1';
+        $privacyRead = ($_POST['privacy_read'] ?? '') === '1';
 
-    // Collect and sanitize form inputs
-    $fullname = trim($_POST['fullname'] ?? '');
-    $email    = trim($_POST['email'] ?? '');
-    $username = trim($_POST['username'] ?? '');
-    $mobile   = trim($_POST['mobile'] ?? '');
-
-    $password = $_POST['password'] ?? '';
-    $confirm  = $_POST['confirm_password'] ?? '';
-
-    // Validate required fields
-    if (
-        $fullname === '' ||
-        $email === '' ||
-        $username === '' ||
-        $mobile === '' ||
-        $password === '' ||
-        $confirm === ''
-    ) {
-        $error = "Please fill in all required fields.";
-
-    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $error = "Please enter a valid email address.";
-
-    } elseif ($password !== $confirm) {
-        $error = "Passwords do not match.";
-
-    } elseif (strlen($password) < 6) {
-        $error = "Password must be at least 6 characters long.";
-
-    } else {
-
-        $conn = connectDatabase();
-
-        if (!$conn) {
-            $error = "Database connection failed.";
-
+        if (
+            $fullname === '' || $email === '' || $username === '' ||
+            $mobile === '' || $password === '' || $confirm === ''
+        ) {
+            $error = 'Please fill in all required fields.';
+        } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $error = 'Please enter a valid email address.';
+        } elseif (!$acceptedTerms || !$termsRead || !$privacyRead) {
+            $error = 'Please read both policies and accept the agreement before registering.';
+        } elseif ($password !== $confirm) {
+            $error = 'Passwords do not match.';
+        } elseif (strlen($password) < 6) {
+            $error = 'Password must be at least 6 characters long.';
         } else {
+            $conn = connectDatabase();
 
-            // Check username and email separately
-            $check = $conn->prepare(
-                "SELECT username, email
-                 FROM member_log
-                 WHERE username = ? OR email = ?"
-            );
-
-            if (!$check) {
-                error_log("Member signup prepare error: " . $conn->error);
-                $error = "Registration is temporarily unavailable.";
-
+            if (!$conn) {
+                $error = 'Database connection failed. Please try again.';
             } else {
+                try {
+                    $conn->begin_transaction();
 
-                $check->bind_param("ss", $username, $email);
+                    $check = $conn->prepare(
+                        "SELECT username, email FROM member_log
+                         WHERE username = ? OR email = ?"
+                    );
 
-                if (!$check->execute()) {
-                    error_log("Member signup check error: " . $check->error);
-                    $error = "Registration is temporarily unavailable.";
-
-                } else {
-
+                    $check->bind_param('ss', $username, $email);
+                    $check->execute();
                     $result = $check->get_result();
 
                     $usernameExists = false;
                     $emailExists = false;
 
-                    while ($existing = $result->fetch_assoc()) {
-                        if (strcasecmp($existing['username'], $username) === 0) {
+                    while ($row = $result->fetch_assoc()) {
+                        if (strcasecmp($row['username'], $username) === 0) {
                             $usernameExists = true;
                         }
 
-                        if (strcasecmp($existing['email'], $email) === 0) {
+                        if (strcasecmp($row['email'], $email) === 0) {
                             $emailExists = true;
                         }
                     }
@@ -484,1225 +336,1083 @@ elseif ($form_type === 'member_signup') {
                     $check->close();
 
                     if ($usernameExists && $emailExists) {
-                        $error = "Both username and email are already registered.";
-
+                        $error = 'Both username and email are already registered.';
                     } elseif ($usernameExists) {
-                        $error = "Username already exists. Please choose another.";
-
+                        $error = 'Username already exists. Please choose another.';
                     } elseif ($emailExists) {
-                        $error = "Email already exists. Please use another email.";
-
+                        $error = 'Email already exists. Please use another email.';
                     } else {
-
-                        // Hash the password before storing it
-                        $hashedPassword = password_hash(
-                            $password,
-                            PASSWORD_DEFAULT
-                        );
+                        $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
 
                         $insert = $conn->prepare(
-                            "INSERT INTO member_log
-                                (fullname, email, mobile, username, password)
+                            "INSERT INTO member_log (fullname, email, mobile, username, password)
                              VALUES (?, ?, ?, ?, ?)"
                         );
 
-                        if (!$insert) {
-                            error_log("Member signup insert prepare error: " . $conn->error);
-                            $error = "Registration is temporarily unavailable.";
-
-                        } else {
-
-                            $insert->bind_param(
-                                "sssss",
-                                $fullname,
-                                $email,
-                                $mobile,
-                                $username,
-                                $hashedPassword
-                            );
-
-                            if ($insert->execute()) {
-
-                                $insert->close();
-                                $conn->close();
-
-                                header(
-                                    "Location: homepage.php?signup=success"
-                                );
-                                exit();
-
-                            } else {
-
-                                // Log technical details privately
-                                error_log("Member signup insert error: " . $insert->error);
-
-                                $error = "Registration failed. Please try again.";
-
-                                $insert->close();
-                            }
-                        }
-                    }
-                }
-            }
-
-            $conn->close();
-        }
-    }
-}
-
-
-
-    /*
-    |--------------------------------------------------------------------------
-    | ADMIN LOGIN
-    |--------------------------------------------------------------------------
-    */
-
-
-elseif ($form_type === 'admin_login') {
-
-    $username = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
-
-    if ($username === '' || $password === '') {
-
-        $admin_login_error =
-            "Please enter username and password.";
-
-    } else {
-
-        $conn = connectDatabase();
-
-        if (!$conn) {
-
-            $admin_login_error =
-                "Database connection failed.";
-
-        } else {
-
-            // Check whether this account/IP is still blocked
-            $remaining = getLoginBlockRemainingSeconds(
-                $conn,
-                'admin',
-                $username
-            );
-
-            if ($remaining > 0) {
-
-                $admin_login_error =
-                    "Too many failed attempts.";
-                $admin_login_wait = $remaining;
-
-            } else {
-
-                $stmt = $conn->prepare(
-                    "SELECT id, adm_pass, adm_fname, adm_usern
-                     FROM admin_log
-                     WHERE adm_usern = ?"
-                );
-
-                if (!$stmt) {
-
-                    $admin_login_error =
-                        "Login temporarily unavailable.";
-
-                } else {
-
-                    $stmt->bind_param("s", $username);
-                    $stmt->execute();
-                    $result = $stmt->get_result();
-
-                    if ($result->num_rows === 1) {
-
-                        $admin = $result->fetch_assoc();
-
-                        if (password_verify(
-                            $password,
-                            $admin['adm_pass']
-                        )) {
-
-                            clearFailedLogins(
-                                $conn,
-                                'admin',
-                                $username
-                            );
-
-                            session_regenerate_id(true);
-
-                            $_SESSION['admin_id'] =
-                                $admin['id'];
-                            $_SESSION['admin_username'] =
-                                $admin['adm_usern'];
-                            $_SESSION['admin_fullname'] =
-                                $admin['adm_fname'];
-
-                            $stmt->close();
-                            $conn->close();
-
-                            header(
-                                "Location: admin/dashboard_adm.php"
-                            );
-                            exit();
-
-                        } else {
-
-                            recordFailedLogin(
-                                $conn,
-                                'admin',
-                                $username
-                            );
-
-                            $admin_login_error =
-                                "Invalid username or password.";
-                        }
-
-                    } else {
-
-                        recordFailedLogin(
-                            $conn,
-                            'admin',
-                            $username
+                        $insert->bind_param(
+                            'sssss',
+                            $fullname,
+                            $email,
+                            $mobile,
+                            $username,
+                            $hashedPassword
                         );
 
-                        $admin_login_error =
-                            "Invalid username or password.";
-                    }
+                        $insert->execute();
+                        $memberId = (int)$conn->insert_id;
+                        $insert->close();
 
-                    $stmt->close();
-                }
-            }
-
-            $conn->close();
-        }
-    }
-}
-
-
-/*
-|--------------------------------------------------------------------------
-| MEMBER LOGIN
-|--------------------------------------------------------------------------
-*/
-
-elseif ($form_type === 'member_login') {
-
-    $username = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
-
-    if ($username === '' || $password === '') {
-
-        $member_login_error =
-            "Please enter username and password.";
-
-    } else {
-
-        $conn = connectDatabase();
-
-        if (!$conn) {
-
-            $member_login_error =
-                "Database connection failed.";
-
-        } else {
-
-            // Check whether this account is still blocked
-            $remaining = getLoginBlockRemainingSeconds(
-                $conn,
-                'member',
-                $username
-            );
-
-            if ($remaining > 0) {
-
-                $member_login_error =
-                    "Too many failed attempts.";
-
-                $member_login_wait = $remaining;
-
-            } else {
-
-                $stmt = $conn->prepare(
-                    "SELECT id, password, username
-                     FROM member_log
-                     WHERE username = ?"
-                );
-
-                if (!$stmt) {
-
-                    $member_login_error =
-                        "Login temporarily unavailable.";
-
-                } else {
-
-                    $stmt->bind_param("s", $username);
-                    $stmt->execute();
-
-                    $result = $stmt->get_result();
-
-                    if ($result->num_rows === 1) {
-
-                        $member = $result->fetch_assoc();
-
-                        if (password_verify(
-                            $password,
-                            $member['password']
-                        )) {
-
-                            // Clear failed attempts after successful login
-                            clearFailedLogins(
-                                $conn,
-                                'member',
-                                $username
-                            );
-
-                            // Prevent session fixation
-                            session_regenerate_id(true);
-
-                            $_SESSION['member_id'] =
-                                $member['id'];
-
-                            $_SESSION['member_username'] =
-                                $member['username'];
-
-                            $stmt->close();
-                            $conn->close();
-
-                            header(
-                                "Location: member/dashboard_mem.php"
-                            );
-                            exit();
-
-                        } else {
-
-                            // Record incorrect password
-                            recordFailedLogin(
-                                $conn,
-                                'member',
-                                $username
-                            );
-
-                            $member_login_error =
-                                "Invalid username or password.";
-                        }
-
-                    } else {
-
-                        // Record attempt for an unknown username too
-                        recordFailedLogin(
+                        saveTermsAcceptance(
                             $conn,
                             'member',
-                            $username
+                            $memberId,
+                            null,
+                            null,
+                            $terms_version,
+                            $privacy_version
                         );
 
-                        $member_login_error =
-                            "Invalid username or password.";
+                        $conn->commit();
+                        $conn->close();
+
+                        header('Location: homepage.php?signup=success');
+                        exit;
                     }
 
-                    $stmt->close();
+                    if ($error !== '') {
+                        $conn->rollback();
+                    }
+                } catch (Throwable $e) {
+                    try {
+                        $conn->rollback();
+                    } catch (Throwable $ignored) {
+                    }
+
+                    error_log('Member signup error: ' . $e->getMessage());
+
+                    if ($error === '') {
+                        $error = 'Registration failed. Please try again.';
+                    }
                 }
+
+                $conn->close();
             }
+        }
+
+    } elseif ($formType === 'admin_login') {
+
+        $username = trim($_POST['username'] ?? '');
+        $password = $_POST['password'] ?? '';
+
+        if ($username === '' || $password === '') {
+            $admin_login_error = 'Please enter username and password.';
+        } else {
+            $conn = connectDatabase();
+
+            if (!$conn) {
+                $admin_login_error = 'Database connection failed.';
+            } else {
+                try {
+                    $remaining = getLoginBlockRemainingSeconds($conn, 'admin', $username);
+
+                    if ($remaining > 0) {
+                        $admin_login_error = 'Too many failed attempts.';
+                        $admin_login_wait = $remaining;
+                    } else {
+                        $stmt = $conn->prepare(
+                            "SELECT id, adm_pass, adm_fname, adm_usern
+                             FROM admin_log WHERE adm_usern = ?"
+                        );
+
+                        $stmt->bind_param('s', $username);
+                        $stmt->execute();
+                        $result = $stmt->get_result();
+
+                        if ($result->num_rows === 1) {
+                            $admin = $result->fetch_assoc();
+
+                            if (password_verify($password, $admin['adm_pass'])) {
+                                clearFailedLogins($conn, 'admin', $username);
+                                session_regenerate_id(true);
+
+                                $_SESSION['admin_id'] = $admin['id'];
+                                $_SESSION['admin_username'] = $admin['adm_usern'];
+                                $_SESSION['admin_fullname'] = $admin['adm_fname'];
+
+                                $stmt->close();
+                                $conn->close();
+
+                                header('Location: admin/dashboard_adm.php');
+                                exit;
+                            }
+                        }
+
+                        recordFailedLogin($conn, 'admin', $username);
+                        $admin_login_error = 'Invalid username or password.';
+                        $stmt->close();
+                    }
+                } catch (Throwable $e) {
+                    error_log('Admin login error: ' . $e->getMessage());
+                    $admin_login_error = 'Login temporarily unavailable.';
+                }
+
+                $conn->close();
+            }
+        }
+
+    } elseif ($formType === 'member_login') {
+
+        $username = trim($_POST['username'] ?? '');
+        $password = $_POST['password'] ?? '';
+
+        if ($username === '' || $password === '') {
+            $member_login_error = 'Please enter username and password.';
+        } else {
+            $conn = connectDatabase();
+
+            if (!$conn) {
+                $member_login_error = 'Database connection failed.';
+            } else {
+                try {
+                    $remaining = getLoginBlockRemainingSeconds($conn, 'member', $username);
+
+                    if ($remaining > 0) {
+                        $member_login_error = 'Too many failed attempts.';
+                        $member_login_wait = $remaining;
+                    } else {
+                        $stmt = $conn->prepare(
+                            "SELECT id, password, username
+                             FROM member_log WHERE username = ?"
+                        );
+
+                        $stmt->bind_param('s', $username);
+                        $stmt->execute();
+                        $result = $stmt->get_result();
+
+                        if ($result->num_rows === 1) {
+                            $member = $result->fetch_assoc();
+
+                            if (password_verify($password, $member['password'])) {
+                                clearFailedLogins($conn, 'member', $username);
+                                session_regenerate_id(true);
+
+                                $_SESSION['member_id'] = $member['id'];
+                                $_SESSION['member_username'] = $member['username'];
+
+                                $stmt->close();
+                                $conn->close();
+
+                                header('Location: member/dashboard_mem.php');
+                                exit;
+                            }
+                        }
+
+                        recordFailedLogin($conn, 'member', $username);
+                        $member_login_error = 'Invalid username or password.';
+                        $stmt->close();
+                    }
+                } catch (Throwable $e) {
+                    error_log('Member login error: ' . $e->getMessage());
+                    $member_login_error = 'Login temporarily unavailable.';
+                }
 
                 $conn->close();
             }
         }
     }
-}   
+}
 
+$loginError = $admin_login_error ?: $member_login_error;
+$loginWait = $admin_login_error ? $admin_login_wait : $member_login_wait;
 ?>
-<?php
-$loginError = '';
-$loginWait = 0;
-
-if (!empty($admin_login_error)) {
-    $loginError = $admin_login_error;
-    $loginWait = (int)($admin_login_wait ?? 0);
-} elseif (!empty($member_login_error)) {
-    $loginError = $member_login_error;
-    $loginWait = (int)($member_login_wait ?? 0);
-}
-?>
-
-<?php if ($loginError !== ''): ?>
-<script>
-window.addEventListener('load', function () {
-    const message = <?= json_encode($loginError) ?>;
-    const waitSeconds = <?= $loginWait ?>;
-
-    if (waitSeconds > 0) {
-        showErrorWithCountdown(message, waitSeconds);
-    } else {
-        showError(message);
-    }
-});
-
-function showErrorWithCountdown(message, seconds) {
-    const endTime = Date.now() + seconds * 1000;
-
-    function updateCountdown() {
-        const remaining = Math.max(
-            0,
-            Math.ceil((endTime - Date.now()) / 1000)
-        );
-
-        const minutes = Math.floor(remaining / 60);
-        const secs = remaining % 60;
-
-        const timer =
-            String(minutes).padStart(2, '0') + ':' +
-            String(secs).padStart(2, '0');
-
-        if (remaining > 0) {
-            showError(
-                message + ' Please try again in ' + timer + '.'
-            );
-            setTimeout(updateCountdown, 1000);
-        } else {
-            showError('You may try logging in again.');
-        }
-    }
-
-    updateCountdown();
-}
-
-
-function showErrorWithCountdown(message, seconds) {
-    // Temporary fallback until the popup's HTML is connected.
-    const endTime = Date.now() + seconds * 1000;
-
-    function updateCountdown() {
-        const remaining = Math.max(
-            0,
-            Math.ceil((endTime - Date.now()) / 1000)
-        );
-
-        const minutes = Math.floor(remaining / 60);
-        const secs = remaining % 60;
-
-        const timer =
-            String(minutes).padStart(2, '0') + ':' +
-            String(secs).padStart(2, '0');
-
-        if (remaining > 0) {
-            showError(message + ' Please try again in ' + timer + '.');
-            setTimeout(updateCountdown, 1000);
-        } else {
-            showError('You may try logging in again.');
-        }
-    }
-
-    updateCountdown();
-}
-</script>
-
-<?php endif; ?>
-
-<?php
-require_once __DIR__ . '/includes/redirect_helper.php';
- ?>
 <!DOCTYPE html>
-
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="homepage.css">
 <title>PondoLink Login</title>
 
-
 <style>
-body {
-    width:100%;
-    margin:0;
-    height: 100vh;
-    display:flex;
-    justify-content:center;
-    align-items:center;
-    background: linear-gradient(135deg,#3a5fc8,#6a7bff);
-    font-family: Arial, sans-serif;
-}
-* {
-    box-sizing: border-box;
-}
-.container {
-    width: 100%;
-    max-width: 800px;
-    height:80%;
-    perspective: 1000px;
-    margin: 10%;
+/* POLICY CONSENT */
 
+.terms-consent {
+    margin: 15px 0;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+}
 
+.terms-consent p {
+    margin: 0 0 8px;
 }
-.welcome {
-    font-size: clamp(10px, 4vw, 10px);
-    text-align: center;
-}
-form {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-}
-.form-row {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    width: 100%;
-}
-.form-scroll {
-    max-height: 50vh;  
-    overflow-y: auto;
-}
-.form-group {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-}
-select {
-    width: 100%;
-    padding: 10px;
-    border-radius: 6px;
-    border: 1px solid #ccc;
-    background: white;
-}
-label {
+
+.policy-link {
+    display: block;
+    border: none;
+    background: none;
+    color: #176b45;
+    padding: 7px 0;
+    cursor: pointer;
     font-size: 14px;
- 
-    padding-left: 8%;
-}
-.card {
-    width:100%;
-    height:100%;
-    position:relative;
-    transform-style:preserve-3d;
-    transition: transform 0.8s ease-in-out;
+    text-decoration: underline;
 }
 
-.card.flip {
-    transform: rotateY(180deg);
+.policy-link:hover {
+    color: #0d442b;
 }
 
-.side {
-    position:absolute;
-    width:100%;
-    height:auto;
-    min-height: 100%;
-    overflow-y: auto;
-    background:white;
-    border-radius:15px;
-    box-shadow:0 15px 40px rgba(0,0,0,0.3);
-    backface-visibility:hidden;
-    display:flex;
-    flex-direction:column;
-    justify-content:center;
-    align-items:center;
-    padding:20px;
-    
+.policy-status {
+    display: block;
+    font-size: 12px;
+    color: #b45609;
+    margin-bottom: 8px;
 }
 
-.back {
-    transform: rotateY(180deg);
-}
-
-h2 {
-    margin-bottom:20px;
-}
-
-button {
-    padding:12px 20px;
-    margin:10px;
-    border:none;
-    border-radius:8px;
-    cursor:pointer;
-    background:#3a5fc8;
-    color:white;
-    font-weight:bold;
-    width:80%;
-}
-
-input {
-    width:100%;
-    padding:10px;
-    border-radius:6px;
-    margin: 10px 0px;
-    border:1px solid #ccc;
-    
-}
-
-.link {
-    margin-top:10px;
-    font-size:13px;
-    cursor:pointer;
-    color:#3a5fc8;
-}
-.new_account {
-    color:#3a5fc8;
-    cursor:pointer;
-}
-.text {
-    font-size: 14px;
-    color: #333;
-    margin-top: 10px;
-    padding: 50px;
-    text-align: center;
-}
-
- .options {
-        display: flex;
-        justify-content: space-around;
-        margin-bottom: 20px;
-        padding: 0% 10%;
-    }
-.adminForm, .memberForm {
-    font-size: 14px;
-    color: #333;
-    margin-top: 10px;
-    padding: 30px;
-    text-align: center;
-    border: 1px solid #ccc;
-}
-.error-box {
-    position: absolute;
-    margin-top: -80px;
-    right: 210px;
-    background: #ff4d4d;
-    color: white;
-    padding: 15px 25px;
-    border-radius: 10px;
-    box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+.policy-status.completed {
+    color: #16803c;
     font-weight: bold;
+}
+
+.terms-consent .agreement-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.terms-consent input[type="checkbox"]:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+/* POLICY MODAL */
+
+.policy-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    background: rgba(0, 0, 0, 0.65);
     display: none;
-    z-index: 9999;
-    animation: fadeIn 0.4s ease;
+    justify-content: center;
+    align-items: center;
+    padding: 15px;
 }
 
-@keyframes fadeIn {
-    from { opacity: 0; transform: translateY(-20px);}
-    to { opacity: 1; transform: translateY(0);}
-}
-.pondo {
+.policy-modal-content {
     width: 100%;
-    height: auto;
-    background: url('home_img/pondolink.png') no-repeat center center;
-    background-size: contain;
-    padding: 10%;
-}
-.error-msg {
-    color: red;
-    font-weight: bold;
-    font-size: 14px;
+    max-width: 750px;
+    max-height: 85vh;
+    background: #fff;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    color: #333;
 }
 
-.password-match-indicator.match { 
-    color: green; 
+.policy-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 15px 20px;
+    border-bottom: 1px solid #ddd;
 }
-.password-match-indicator.mismatch { 
-    color: red;
-     }
+
+.policy-modal-header h2 {
+    margin: 0;
+    color: #174c35;
+}
+
+.policy-modal-header button {
+    background: none;
+    border: none;
+    font-size: 28px;
+    color: #555;
+    cursor: pointer;
+    display: contents;
+}
+
+
+.policy-scroll-area {
+    padding: 20px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 150px;
+    overscroll-behavior: contain;
+}
+
+.policy-scroll-area h1,
+.policy-scroll-area h2 {
+    color: #174c35;
+}
+
+.policy-modal-footer {
+    padding: 15px 20px;
+    border-top: 1px solid #ddd;
+    text-align: center;
+}
+
+.policy-modal-footer p {
+    font-size: 13px;
+    color: #777;
+    margin: 0 0 10px;
+}
+
+.policy-modal-footer button {
+    padding: 10px 22px;
+    border: none;
+    border-radius: 6px;
+    background: #174c35;
+    color: white;
+    cursor: pointer;
+}
+
+.policy-modal-footer button:disabled {
+    background: #999;
+    cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+    .policy-modal-content {
+        max-height: 90vh;
+    }
+
+    .policy-scroll-area {
+        padding: 15px;
+    }
+}
 </style>
-
-<script>
-function showError(message) {
-    const box = document.getElementById("errorBox");
-    box.innerText = message;
-    box.style.display = "block";
-
-    setTimeout(() => {
-        box.style.display = "none";
-    }, 3000);
-}
-
-
-</script>
-
 </head>
+
 <body>
 
+<div id="errorBox" class="error-box" role="alert">
+</div>
 
-
-<?php if(isset($_GET['signup']) && $_GET['signup'] === 'pending'): ?>
-<script>
-    alert("Pending sign up please see Gmail for notification.");
-</script>
-<?php endif; ?>
-
-<?php if(isset($_GET['signup_error']) && $_GET['signup_error'] === 'exists'): ?>
-<script>
-    alert("Username or email already exists.");
-</script>
-<?php endif; ?>
+<div id="policyMessageBox" class="policy-message-box" role="status"></div>
 <div class="container">
 <div class="card" id="card">
 
+    <section class="side" id="welcomeSide">
+        <div class="pondo"></div>
+        <div class="welcome"><h1>Welcome to PondoLink</h1></div>
 
+        <?php if ($error !== ''): ?>
+            <div class="error-message"><?= e($error) ?></div>
+        <?php endif; ?>
 
-<div class="side">
-     <div id="errorBox" class="error-box"></div> 
-
-     <div id="img" class="pondo">
-     </div>
-     <div class="welcome">
-        <h1>Welcome to PondoLink</h1>
-    </div>
-
-    <?php if (!empty($error)) echo $error; ?>
-
-<?php
-if (!empty($member_error)) {
-    echo '<div style="color:red; font-weight:bold;">' . $member_error . '</div>';
-} elseif (!empty($member_success)) {
-    echo '<div style="color:green; font-weight:bold;">' . $member_success . '</div>';
-}
-?>
-   
-
-    <button onclick="showAdmin()">Admin</button>
-    <button onclick="showMember()">Member</button>
-
+        <button type="button" onclick="showAdmin()">Admin</button>
+        <button type="button" onclick="showMember()">Member</button>
         <h5>New to PondoLink? <span class="new_account" onclick="showCreate()">Create an Account</span></h5>
+    </section>
 
-</div>
+    <section class="side back" id="loginSideAdmin" style="display:none;">
+        <div class="text">
+            <h2>Admin Login</h2>
+            <form method="POST">
+                <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
+                <input type="hidden" name="form_type" value="admin_login">
+                <input type="text" name="username" placeholder="Username" autocomplete="username" required>
+                <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+                <div class="login-btn">
+                <button type="submit" >Login</button>
+                </div>
+                <a href="forgot-password.php?type=admin" class="forgot-password">Forgot Password?</a>
+            </form>
+            <div class="link" onclick="goBack()">← Back</div>
+        </div>
+    </section>
 
-<!-- BACK SIDE (LOGIN FORM) ADMIN -->
-<div class="side back" id="loginSideAdmin">
-<!-- Admin Login -->
-    <form method="POST" action="">
-    <div class = "text">
-    <h2 id="loginTitle1">Admin Login</h2>
-    <input type="hidden" name="form_type" value="admin_login">
-    <input type="text" name="username" placeholder="Username" required>
-    <input type="password" name="password" placeholder="Password" required>
-        <button type="submit">Login</button>
-    <div class="link" onclick="goBack()">← Back</div>
-    </div>
-  </form>
-</div>
+    <section class="side back" id="loginSideMember" style="display:none;">
+        <div class="text">
+            <h2>Member Login</h2>
+            <form method="POST">
+                <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
+                <input type="hidden" name="form_type" value="member_login">
+                <input type="text" name="username" placeholder="Username" autocomplete="username" required>
+                <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+                                <div class="login-btn">
 
-<!-- BACK SIDE (LOGIN FORM) MEMBER -->
-<div class="side back" id="loginSideMember">
-    <div class="text">
-        <h2 id="loginTitle2">Member Login</h2>
-        <!-- Member Login Form -->
-        <form method="POST" action="">
-            <input type="hidden" name="form_type" value="member_login">
+                <button type="submit">Login</button>
+                                </div>
+                <a href="forgot-password.php?type=member" class="forgot-password">Forgot Password?</a>
+            </form>
+            <div class="link" onclick="goBack()">← Back</div>
+        </div>
+    </section>
 
-            <input type="text" name="username" placeholder="Username" required>
-            <input type="password" name="password" placeholder="Password" required>
-
-            <button type="submit">Login</button>
-        </form>
-
+    <section class="side back" id="loginSideCreate" style="display:none;">
         <div class="link" onclick="goBack()">← Back</div>
-    </div>
-</div>
+        <h2>Create Account</h2>
 
-
-
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-<!--------------------------------------------------- LOGIN SIDE ------------------------------------------------>
-
-
-
-
-
-
-
-
-
-
-<!-- BACK SIDE (CREATE ACCOUNT)  -->
-<div class="side back" id="loginSideCreate">
-                <div class="link" onclick="goBack()">← Back</div>
-
-    <div class="options">
-        <h3>Create Account</h3>
-
-        <label><input type="radio" name="mode" value="admin" onclick="showForm('admin')"> Admin</label>
-        <label><input type="radio" name="mode" value="member" onclick="showForm('member')"> Member</label>
-    </div>
-
-    <div class="form-scroll">
-    <!-- Admin Form -->
-<form id="adminForm"
-      method="POST"
-      enctype="multipart/form-data"
-      onsubmit="return validateAdminForm()"
-      style="display:none;"
-      class="adminForm">
-
-    <input type="hidden" name="form_type" value="admin_signup">
-
-        <h2>Admin Signup</h2>
-    <!-- Organization Info -->
-     
-    <div class="section-title"><span style="font-size: 20px;">Organization Information</span></div>
-    <br>
-    <div class="form-row full">
-        <div class="form-group">
-            <input placeholder="Organization Name" id="org_name" name="org_name"  required>
+        <div class="options">
+            <label><input type="radio" name="mode" value="admin" onchange="showForm('admin')"> Admin</label>
+            <label><input type="radio" name="mode" value="member" onchange="showForm('member')"> Member</label>
         </div>
-    </div>
-    <div class="form-row">
-        <div class="form-group">
-            <label for="org_type"><span style="font-size: 15px;">Organization Type *</span></label>
-            <select id="org_type" name="org_type" required>
-                <option value="">Select Type</option>
-                <option value="NGO">NGO</option>
-                <option value="Cooperative">Cooperative</option>
-                <option value="Government">Government</option>
-                
-            </select>
+
+        <div class="form-scroll">
+
+            <form id="adminForm" class="adminForm" method="POST"
+                enctype="multipart/form-data"
+                onsubmit="return validateAdminForm()"
+                style="display:none;">
+
+                <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
+                <input type="hidden" name="form_type" value="admin_signup">
+                <input type="hidden" name="terms_read" id="admin_terms_read" value="0">
+                <input type="hidden" name="privacy_read" id="admin_privacy_read" value="0">
+
+                <h2>Admin Signup</h2>
+
+                <div class="section-title">Organization Information</div>
+                <input placeholder="Organization Name *" id="org_name" name="org_name" required>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="org_type">Organization Type *</label>
+                        <select id="org_type" name="org_type" required>
+                            <option value="">Select Type</option>
+                            <option value="NGO">NGO</option>
+                            <option value="Cooperative">Cooperative</option>
+                            <option value="Government">Government</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="date_est">Date Established</label>
+                        <input type="date" id="date_est" name="date_est">
+                    </div>
+                </div>
+
+                <label for="id_type">Government-Issued ID Type *</label>
+                <select name="id_type" id="id_type" required>
+                    <option value="">-- Select ID Type --</option>
+                    <option value="Philippine Passport">Philippine Passport</option>
+                    <option value="Driver's License">Driver's License</option>
+                    <option value="National ID">National ID</option>
+                    <option value="UMID">UMID</option>
+                    <option value="Postal ID">Postal ID</option>
+                    <option value="PRC ID">PRC ID</option>
+                    <option value="PhilHealth ID">PhilHealth ID</option>
+                </select>
+
+                <label for="id_document">Upload your ID (JPG/PNG, maximum 5 MB) *</label>
+                <input type="file" name="id_document" id="id_document"
+                    accept=".jpg,.jpeg,.png,image/jpeg,image/png" required>
+
+                <div class="section-title">Administrator Information</div>
+                <input placeholder="Full Name *" id="adm_fname" name="adm_fname" required>
+
+                <label for="adm_bday">Birthdate</label>
+                <input type="date" id="adm_bday" name="adm_bday">
+
+                <label for="adm_role">Role</label>
+                <input type="text" id="adm_role" name="adm_role" value="Founder / Admin" readonly>
+
+                <div class="section-title">Contact Information</div>
+                <input placeholder="Email *" type="email" id="adm_email" name="adm_email" required>
+                <span class="status" id="email-status"></span>
+                <input placeholder="Mobile Number" type="tel" id="adm_num" name="adm_num">
+                <input placeholder="Alternate Contact" type="tel" id="adm_alt" name="adm_alt">
+
+                <div class="section-title">Address</div>
+                <input placeholder="Country" type="text" id="adm_country" name="adm_country" value="Philippines">
+                <input placeholder="Province" type="text" id="adm_province" name="adm_province">
+                <input placeholder="City" type="text" id="adm_city" name="adm_city">
+                <input placeholder="Barangay" type="text" id="adm_brgy" name="adm_brgy">
+
+                <div class="section-title">Account Credentials</div>
+                <input placeholder="Username *" type="text" id="adm_usern" name="adm_usern" required>
+                <span class="status" id="username-status"></span>
+                <input placeholder="Password *" type="password" id="adm_pass" name="adm_pass" required minlength="6">
+                <input placeholder="Confirm Password *" type="password" id="confirm_pass" name="confirm_pass" required minlength="6">
+                <span class="password-match-indicator" id="password-indicator"></span>
+
+                <div class="terms-consent">
+                    <p>Please read both documents before agreeing:</p>
+
+                    <button type="button" class="policy-link" onclick="openPolicy('terms')">
+                        Read Terms and Conditions
+                    </button>
+                    <span id="admin_terms_status" class="policy-status">Not completed</span>
+
+                    <button type="button" class="policy-link" onclick="openPolicy('privacy')">
+                        Read Privacy Policy
+                    </button>
+                    <span id="admin_privacy_status" class="policy-status">Not completed</span>
+
+                    <label class="agreement-label" for="admin_accept_terms">
+                        <input type="checkbox" id="admin_accept_terms"
+                            name="accept_terms" value="1" disabled required>
+                        <span>I have read and agree to the Terms and Conditions and Privacy Policy.</span>
+                    </label>
+                </div>
+
+                <button type="submit">Create Account</button>
+            </form>
+
+            <form id="memberForm" class="memberForm" method="POST"
+                onsubmit="return validateMemberForm()"
+                style="display:none;">
+
+                <input type="hidden" name="csrf_token" value="<?= e($_SESSION['csrf_token']) ?>">
+                <input type="hidden" name="form_type" value="member_signup">
+                <input type="hidden" name="terms_read" id="member_terms_read" value="0">
+                <input type="hidden" name="privacy_read" id="member_privacy_read" value="0">
+
+                <h2>Member Signup</h2>
+
+                <input type="text" name="fullname" placeholder="Full Name *" required>
+                <input type="email" id="mem_email" name="email" placeholder="Email *" required>
+                <span class="status" id="mem_email_status"></span>
+                <input type="text" name="mobile" placeholder="Mobile Number *" required>
+                <input type="text" id="mem_username" name="username" placeholder="Username *" required>
+                <span class="status" id="mem_username_status"></span>
+                <input id="mem_pass" type="password" name="password" placeholder="Password *" required minlength="6">
+                <input id="mem_confirm_pass" type="password" name="confirm_password" placeholder="Confirm Password *" required minlength="6">
+                <span id="mem_password-indicator" class="password-match-indicator"></span>
+
+                <div class="terms-consent">
+                    <p>Please read both documents before agreeing:</p>
+
+                    <button type="button" class="policy-link" onclick="openPolicy('terms')">
+                        Read Terms and Conditions
+                    </button>
+                    <span id="member_terms_status" class="policy-status">Not completed</span>
+
+                    <button type="button" class="policy-link" onclick="openPolicy('privacy')">
+                        Read Privacy Policy
+                    </button>
+                    <span id="member_privacy_status" class="policy-status">Not completed</span>
+
+                    <label class="agreement-label" for="member_accept_terms">
+                        <input type="checkbox" id="member_accept_terms"
+                            name="accept_terms" value="1" disabled required>
+                        <span>I have read and agree to the Terms and Conditions and Privacy Policy.</span>
+                    </label>
+                </div>
+
+                <button type="submit">Create Account</button>
+            </form>
+
         </div>
-        <div class="form-group">
-            <label for="date_est">Date Established</label>
-            <input type="date" id="date_est" name="date_est">
-        </div>
-    </div>
-
-    <label for="id_type">Government-Issued ID</label>
-
-<select name="id_type" id="id_type" required>
-    <option value="">-- Select ID Type --</option>
-    <option value="Philippine Passport">Philippine Passport</option>
-    <option value="Driver's License">Driver's License</option>
-    <option value="National ID">National ID</option>
-    <option value="UMID">UMID</option>
-    <option value="Postal ID">Postal ID</option>
-    <option value="PRC ID">PRC ID</option>
-    <option value="PhilHealth ID">PhilHealth ID</option>
-</select>
-    <label for="id_document">Upload your ID</label>
-
-    <input 
-        type="file"
-        name="id_document"
-        id="id_document"
-        accept="image/jpeg,image/png"
-        required
-    >
-
-    <!-- Admin Info -->
-    <div class="section-title"><span style="font-size: 20px;">Administrator Information</span></div>
-    <br>
-    <div class="form-row">
-        <div class="form-group">
-          
-            <input placeholder="Full Name" id="adm_fname" name="adm_fname" required>
-        </div>
-        <div class="form-group">
-            <label for="adm_bday">Birthdate</label>
-            <input type="date" id="adm_bday" name="adm_bday">
-        </div>
-    </div>
-    <div class="form-row full">
-        <div class="form-group">
-            <label for="adm_role">Role</label>
-            <input type="text" id="adm_role" name="adm_role" value="Founder / Admin" readonly>
-        </div>
-    </div>
-
-    <!-- Contact Info -->
-    <div class="section-title"><span style="font-size: 20px;">Contact Information</span></div>
-    <div class="form-row">
-        <div class="form-group">
-    <input placeholder="Email" type="email" id="adm_email" name="adm_email" required>
-
-    <span id="email-status"></span>
-</div>
-        <div class="form-group">
-            <input placeholder="Mobile Number" type="tel" id="adm_num" name="adm_num">
-        </div>
-    </div>
-    <div class="form-row full">
-        <div class="form-group">
-            <input placeholder="Alternate Contact" type="tel" id="adm_alt" name="adm_alt">
-        </div>
-    </div>
-
-    <!-- Address -->
-    <div class="section-title"><span style="font-size: 20px;">Address</span></div>
-    <br>
-    <div class="form-row">
-        <div class="form-group">
-            <input placeholder="Country" type="text" id="adm_country" name="adm_country" value="Philippines">
-        </div>
-        <div class="form-group">
-            <input placeholder="Province" type="text" id="adm_province" name="adm_province">
-        </div>
-    </div>
-    <div class="form-row">
-        <div class="form-group">
-            <input placeholder="City" type="text" id="adm_city" name="adm_city">
-        </div>
-        <div class="form-group">
-            <input placeholder="Barangay" type="text" id="adm_brgy" name="adm_brgy">
-        </div>
-    </div>
-
-    <!-- Credentials -->
-    <div class="section-title"><span style="font-size: 20px;">Account Credentials</span></div>
-    <br>
-    <div class="form-row">
-        <div class="form-group">
-    <input placeholder="Username" type="text" id="adm_usern" name="adm_usern"required >
-
-    <span id="username-status"></span>
-</div>
-        <div class="form-group">
-            <input placeholder="Password" type="password" id="adm_pass" name="adm_pass" required minlength="6">
-            <div class="password-match-indicator" id="password-indicator">
-
-            </div>
-        </div>
-    </div>
-    <div class="form-row full">
-        <div class="form-group">
-            <input placeholder="Confirm Password" type="password" id="confirm_pass" name="confirm_pass" required minlength="6">
-        </div>
-    </div>
-
-    <button type="submit">Create Account</button>
-</form>
-</div>
-    <script>
-const passwordInput = document.getElementById('adm_pass');
-const confirmPasswordInput = document.getElementById('confirm_pass');
-const passwordIndicator = document.getElementById('password-indicator');
-function checkAdminPasswordMatch() {
-    if (confirmPasswordInput.value === '') {
-        passwordIndicator.classList.remove('match', 'mismatch');
-        passwordIndicator.textContent = '';
-
-    } else if (passwordInput.value === confirmPasswordInput.value) {
-
-        passwordIndicator.textContent = '✓ Passwords match';
-        passwordIndicator.classList.add('match');
-        passwordIndicator.classList.remove('mismatch');
-
-    } else {
-
-        passwordIndicator.textContent = '✗ Passwords do not match';
-        passwordIndicator.classList.add('mismatch');
-        passwordIndicator.classList.remove('match');
-    }
-}
-
-passwordInput.addEventListener(
-    'input',
-    checkAdminPasswordMatch
-);
-
-confirmPasswordInput.addEventListener(
-    'input',
-    checkAdminPasswordMatch
-);
-
-
-</script>
-    <div class="form-scroll">
-
-    <!-- Member Form -->
-<div class="memberForm" id="memberForm" style="display:none;">
-
-<h2>Member Signup</h2>
-
-<!-- Member Signup -->
-
-<?php if (!empty($error)): ?>
-    <div style="color:red; margin-bottom:10px;">
-        <?= $error ?>
-    </div>
-<?php endif; ?>
-
-<?php
-if (!empty($member_error)) {
-    echo '<div style="color:red; font-weight:bold;">' . $member_error . '</div>';
-} elseif (!empty($member_success)) {
-    echo '<div style="color:green; font-weight:bold;">' . $member_success . '</div>';
-}
-?>
-
-
-<form method="POST" onsubmit="return validateMemberForm()">
-            <input type="hidden" name="form_type" value="member_signup">
-<input type="text" name="fullname" placeholder="Full Name *" required>
-
-<input type="email" id="mem_email" name="email" placeholder="Email *" required>
-<span id="mem_email_status"></span>
-
-<input type="text" name="mobile" placeholder="Mobile Number" required>
-
-<input type="text" id="mem_username" name="username" placeholder="Username *" required>
-<span id="mem_username_status"></span>
-
-<input id="mem_pass" type="password" name="password" placeholder="Password *" required>
-    <input id="mem_confirm_pass" type="password" name="confirm_password" placeholder="Confirm Password *" required>
-        <span id="mem_password-indicator" class="password-match-indicator"></span>
-
-<button type="submit">Create Account</button>
-
-</form>
-</div>
-
+    </section>
 
 </div>
 </div>
+
+<!-- SHARED POLICY MODAL -->
+<div id="policyModal" class="policy-modal" style="display:none;">
+    <div class="policy-modal-content" role="dialog" aria-modal="true" aria-labelledby="policyModalTitle">
+
+        <div class="policy-modal-header">
+            <h2 id="policyModalTitle">Policy Document</h2>
+            <button type="button" aria-label="Close policy" onclick="closePolicy()">×</button>
+        </div>
+
+        <div id="policyScrollArea" class="policy-scroll-area">
+            <div id="policyContent">Loading document...</div>
+        </div>
+
+        <div class="policy-modal-footer">
+            <p id="policyScrollMessage">Please scroll to the bottom to continue.</p>
+            <button type="button" id="completePolicyButton" disabled onclick="completePolicy()">
+                Complete Reading
+            </button>
+        </div>
+
+    </div>
 </div>
-</form>
+
 <script>
-const mem_pass = document.getElementById("mem_pass");
-const mem_confirm_pass = document.getElementById("mem_confirm_pass");
-const mem_password_indicator = document.getElementById("mem_password-indicator");
+/*
+|--------------------------------------------------------------------------
+| GENERAL UI FUNCTIONS
+|--------------------------------------------------------------------------
+*/
 
+function showError(message) {
+    const box = document.getElementById('errorBox');
+    if (!box) return;
 
-function checkPasswordMatch() {
+    box.textContent = message;
+    box.style.display = 'block';
 
-    if (mem_confirm_pass.value === '') {
+    window.setTimeout(() => {
+        box.style.display = 'none';
+    }, 4000);
+}
+function showPolicyMessage(message) {
+    const box = document.getElementById('policyMessageBox');
+    if (!box) return;
 
-        mem_password_indicator.classList.remove('match', 'mismatch');
-        mem_password_indicator.textContent = '';
+    box.textContent = message;
+    box.style.display = 'block';
 
-    } else if (mem_pass.value === mem_confirm_pass.value) {
+    window.setTimeout(() => {
+        box.style.display = 'none';
+    }, 4000);
+}
+function showErrorWithCountdown(message, seconds) {
+    const endTime = Date.now() + seconds * 1000;
 
-        mem_password_indicator.textContent = '✓ Passwords match';
-        mem_password_indicator.classList.add('match');
-        mem_password_indicator.classList.remove('mismatch');
+    function update() {
+        const remaining = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+        const minutes = String(Math.floor(remaining / 60)).padStart(2, '0');
+        const secs = String(remaining % 60).padStart(2, '0');
 
-    } else {
-
-        mem_password_indicator.textContent = '✗ Passwords do not match';
-        mem_password_indicator.classList.add('mismatch');
-        mem_password_indicator.classList.remove('match');
+        if (remaining > 0) {
+            showError(message + ' Please try again in ' + minutes + ':' + secs + '.');
+            window.setTimeout(update, 1000);
+        } else {
+            showError('You may try logging in again.');
+        }
     }
+
+    update();
 }
 
-
-mem_pass.addEventListener("input", checkPasswordMatch);
-mem_confirm_pass.addEventListener("input", checkPasswordMatch);
-
-
-
-
-</script>
-<script>
 function showAdmin() {
-    document.getElementById("card").classList.add("flip");
-    document.getElementById("loginSideAdmin").style.display = "block";
-    document.getElementById("loginSideMember").style.display = "none";
-    document.getElementById("loginSideCreate").style.display = "none";
+    showLoginSide('loginSideAdmin');
 }
 
 function showMember() {
-    document.getElementById("card").classList.add("flip");
-    document.getElementById("loginSideMember").style.display = "block";
-    document.getElementById("loginSideAdmin").style.display = "none";
-    document.getElementById("loginSideCreate").style.display = "none";
+    showLoginSide('loginSideMember');
 }
 
 function showCreate() {
-    document.getElementById("card").classList.add("flip");
-    document.getElementById("loginSideCreate").style.display = "block";
-    document.getElementById("loginSideAdmin").style.display = "none";
-    document.getElementById("loginSideMember").style.display = "none";
+    showLoginSide('loginSideCreate');
+}
+
+function showLoginSide(id) {
+    document.getElementById('card').classList.add('flip');
+
+    ['loginSideAdmin', 'loginSideMember', 'loginSideCreate'].forEach(sideId => {
+        document.getElementById(sideId).style.display =
+            sideId === id ? 'flex' : 'none';
+    });
 }
 
 function goBack() {
-    document.getElementById("card").classList.remove("flip");
-    document.getElementById("loginSideAdmin").style.display = "none";
-    document.getElementById("loginSideMember").style.display = "none";
-    document.getElementById("loginSideCreate").style.display = "none";
+    const card = document.getElementById('card');
+
+    card.classList.remove('flip');
+
+    window.setTimeout(() => {
+        ['loginSideAdmin', 'loginSideMember', 'loginSideCreate'].forEach(id => {
+            document.getElementById(id).style.display = 'none';
+        });
+    }, 700);
 }
 
-function goBack() {
-    document.getElementById("card").classList.remove("flip");
-}
 function showForm(type) {
-    document.getElementById("adminForm").style.display = "none";
-    document.getElementById("memberForm").style.display = "none";
+    document.getElementById('adminForm').style.display =
+        type === 'admin' ? 'flex' : 'none';
 
-    if (type === "admin") {
-        document.getElementById("adminForm").style.display = "block";
-    } else if (type === "member") {
-        document.getElementById("memberForm").style.display = "block";
-    } 
+    document.getElementById('memberForm').style.display =
+        type === 'member' ? 'flex' : 'none';
 }
 
+/*
+|--------------------------------------------------------------------------
+| PASSWORD MATCH
+|--------------------------------------------------------------------------
+*/
 
+const passwordInput = document.getElementById('adm_pass');
+const confirmPasswordInput = document.getElementById('confirm_pass');
+const passwordIndicator = document.getElementById('password-indicator');
 
-const adminEmail = document.getElementById("adm_email");
-const adminUsername = document.getElementById("adm_usern");
+function checkAdminPasswordMatch() {
+    if (!confirmPasswordInput.value) {
+        passwordIndicator.textContent = '';
+        passwordIndicator.className = 'password-match-indicator';
+    } else if (passwordInput.value === confirmPasswordInput.value) {
+        passwordIndicator.textContent = '✓ Passwords match';
+        passwordIndicator.className = 'password-match-indicator match';
+    } else {
+        passwordIndicator.textContent = '✗ Passwords do not match';
+        passwordIndicator.className = 'password-match-indicator mismatch';
+    }
+}
 
-const emailStatus = document.getElementById("email-status");
-const usernameStatus = document.getElementById("username-status");
+passwordInput.addEventListener('input', checkAdminPasswordMatch);
+confirmPasswordInput.addEventListener('input', checkAdminPasswordMatch);
 
-let emailExists = false;
-let usernameExists = false;
+const memPass = document.getElementById('mem_pass');
+const memConfirmPass = document.getElementById('mem_confirm_pass');
+const memPasswordIndicator = document.getElementById('mem_password-indicator');
 
+function checkMemberPasswordMatch() {
+    if (!memConfirmPass.value) {
+        memPasswordIndicator.textContent = '';
+        memPasswordIndicator.className = 'password-match-indicator';
+    } else if (memPass.value === memConfirmPass.value) {
+        memPasswordIndicator.textContent = '✓ Passwords match';
+        memPasswordIndicator.className = 'password-match-indicator match';
+    } else {
+        memPasswordIndicator.textContent = '✗ Passwords do not match';
+        memPasswordIndicator.className = 'password-match-indicator mismatch';
+    }
+}
 
-// =========================
-// CHECK EMAIL WHILE TYPING
-// =========================
-adminEmail.addEventListener("input", function () {
+memPass.addEventListener('input', checkMemberPasswordMatch);
+memConfirmPass.addEventListener('input', checkMemberPasswordMatch);
 
-    const email = this.value.trim();
+/*
+|--------------------------------------------------------------------------
+| POLICY READING SYSTEM
+|--------------------------------------------------------------------------
+*/
 
-    emailExists = false;
+const policyUrls = {
+    terms: 'terms-and-condition/terms-and-condition.php?content=1',
+    privacy: 'terms-and-condition/privacy-policy.php?content=1'
+};
 
-    if (email === "") {
-        emailStatus.textContent = "";
+const policyTitles = {
+    terms: 'Terms and Conditions',
+    privacy: 'Privacy Policy'
+};
+
+let completedPolicies = {
+    terms: false,
+    privacy: false
+};
+
+let currentPolicy = '';
+let policyIsLoaded = false;
+
+const policyModal = document.getElementById('policyModal');
+const policyContent = document.getElementById('policyContent');
+const policyScrollArea = document.getElementById('policyScrollArea');
+const policyModalTitle = document.getElementById('policyModalTitle');
+const completePolicyButton = document.getElementById('completePolicyButton');
+const policyScrollMessage = document.getElementById('policyScrollMessage');
+
+async function openPolicy(type) {
+    if (!policyUrls[type]) return;
+
+    currentPolicy = type;
+    policyIsLoaded = false;
+
+    policyModalTitle.textContent = policyTitles[type];
+    policyContent.textContent = 'Loading document...';
+    policyScrollMessage.textContent = 'Please wait while the document loads.';
+    completePolicyButton.disabled = true;
+    completePolicyButton.textContent = 'Complete Reading';
+
+    policyModal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+
+    try {
+        const response = await fetch(policyUrls[type], {
+            method: 'GET',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            cache: 'no-store'
+        });
+
+        if (!response.ok) {
+            throw new Error('The policy page could not be loaded.');
+        }
+
+        const html = await response.text();
+
+        const parser = new DOMParser();
+        const parsedDocument = parser.parseFromString(html, 'text/html');
+        const article = parsedDocument.querySelector('.policy-content');
+
+        if (!article) {
+            throw new Error('The policy content was not found.');
+        }
+
+        policyContent.innerHTML = article.innerHTML;
+        policyScrollArea.scrollTop = 0;
+        policyIsLoaded = true;
+
+        checkPolicyScroll();
+
+    } catch (error) {
+        policyContent.textContent =
+            'Unable to load this document. Please close this window and try again.';
+
+        policyScrollMessage.textContent = error.message;
+        completePolicyButton.disabled = true;
+    }
+}
+
+function checkPolicyScroll() {
+    if (!policyIsLoaded || !currentPolicy) return;
+
+    const reachedBottom =
+        policyScrollArea.scrollTop + policyScrollArea.clientHeight >=
+        policyScrollArea.scrollHeight - 5;
+
+    if (reachedBottom) {
+        completePolicyButton.disabled = false;
+        policyScrollMessage.textContent =
+            'You reached the bottom. Click Complete Reading to continue.';
+    } else {
+        completePolicyButton.disabled = true;
+        policyScrollMessage.textContent =
+            'Please scroll all the way to the bottom of this document.';
+    }
+}
+
+policyScrollArea.addEventListener('scroll', checkPolicyScroll);
+
+function completePolicy() {
+    if (!currentPolicy || !policyIsLoaded) return;
+
+    const reachedBottom =
+        policyScrollArea.scrollTop + policyScrollArea.clientHeight >=
+        policyScrollArea.scrollHeight - 5;
+
+    if (!reachedBottom) {
+        completePolicyButton.disabled = true;
+        policyScrollMessage.textContent =
+            'Please scroll all the way to the bottom first.';
         return;
     }
 
-    // CHECK EMAIL FORMAT
-    const emailPattern = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+    const completedType = currentPolicy;
+    completedPolicies[completedType] = true;
 
-    if (!emailPattern.test(email)) {
+    updatePolicyConsentUI();
+    closePolicy();
 
-        emailStatus.textContent = "⚠ Invalid email format";
-        emailStatus.style.color = "red";
+showPolicyMessage(policyTitles[completedType] + ' reading completed.');
+}
+
+function closePolicy() {
+    policyModal.style.display = 'none';
+    document.body.style.overflow = '';
+    currentPolicy = '';
+    policyIsLoaded = false;
+}
+
+function updatePolicyConsentUI() {
+    const bothCompleted =
+        completedPolicies.terms && completedPolicies.privacy;
+
+    const forms = [
+        {
+            prefix: 'admin',
+            checkbox: document.getElementById('admin_accept_terms')
+        },
+        {
+            prefix: 'member',
+            checkbox: document.getElementById('member_accept_terms')
+        }
+    ];
+
+    forms.forEach(form => {
+        const termsStatus = document.getElementById(form.prefix + '_terms_status');
+        const privacyStatus = document.getElementById(form.prefix + '_privacy_status');
+
+        const termsReadInput = document.getElementById(form.prefix + '_terms_read');
+        const privacyReadInput = document.getElementById(form.prefix + '_privacy_read');
+
+        termsStatus.textContent = completedPolicies.terms
+            ? '✓ Reading completed'
+            : 'Not completed';
+
+        privacyStatus.textContent = completedPolicies.privacy
+            ? '✓ Reading completed'
+            : 'Not completed';
+
+        termsStatus.classList.toggle('completed', completedPolicies.terms);
+        privacyStatus.classList.toggle('completed', completedPolicies.privacy);
+
+        form.checkbox.disabled = !bothCompleted;
+
+        termsReadInput.value = completedPolicies.terms ? '1' : '0';
+        privacyReadInput.value = completedPolicies.privacy ? '1' : '0';
+    });
+}
+
+policyModal.addEventListener('click', function(event) {
+    if (event.target === policyModal) {
+        closePolicy();
+    }
+});
+
+document.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape' && policyModal.style.display === 'flex') {
+        closePolicy();
+    }
+});
+
+/*
+|--------------------------------------------------------------------------
+| LIVE DUPLICATE ACCOUNT CHECKING
+|--------------------------------------------------------------------------
+*/
+
+let adminEmailExists = false;
+let adminUsernameExists = false;
+let memberEmailExists = false;
+let memberUsernameExists = false;
+
+function checkAdminField(type, input, statusElement) {
+    const value = input.value.trim();
+
+    if (!value) {
+        statusElement.textContent = '';
+
+        if (type === 'email') {
+            adminEmailExists = false;
+        } else {
+            adminUsernameExists = false;
+        }
 
         return;
     }
 
-    // CHECK DATABASE
     fetch(
-        "check_admin_account.php?type=email&value=" +
-        encodeURIComponent(email)
+        'check_admin_account.php?type=' +
+        encodeURIComponent(type) +
+        '&value=' +
+        encodeURIComponent(value)
     )
     .then(response => response.json())
     .then(data => {
-
-        console.log("EMAIL CHECK:", data);
-
-        if (data.status === "exists") {
-
-            emailStatus.textContent = "⚠ Email already taken";
-            emailStatus.style.color = "red";
-
-            emailExists = true;
-
-        } else if (data.status === "available") {
-
-            emailStatus.textContent = "✓ Email available: please double check your email";
-            emailStatus.style.color = "green";
-
-            emailExists = false;
+        if (type === 'email') {
+            adminEmailExists = data.status === 'exists';
+        } else {
+            adminUsernameExists = data.status === 'exists';
         }
 
+        statusElement.textContent = data.status === 'exists'
+            ? '⚠ Already registered'
+            : data.status === 'available'
+                ? '✓ Available'
+                : 'Could not verify';
+
+        statusElement.style.color =
+            data.status === 'exists' ? 'red' : 'green';
     })
-    .catch(error => {
-
-        console.error("Email check error:", error);
-
+    .catch(() => {
+        statusElement.textContent = 'Could not verify right now';
+        statusElement.style.color = 'gray';
     });
+}
 
+const adminEmail = document.getElementById('adm_email');
+const adminUsername = document.getElementById('adm_usern');
+const adminEmailStatus = document.getElementById('email-status');
+const adminUsernameStatus = document.getElementById('username-status');
+
+adminEmail.addEventListener('input', () => {
+    checkAdminField('email', adminEmail, adminEmailStatus);
 });
 
-// ============================
-// CHECK USERNAME WHILE TYPING
-// ============================
+adminUsername.addEventListener('input', () => {
+    checkAdminField('username', adminUsername, adminUsernameStatus);
+});
 
-adminUsername.addEventListener("input", function () {
+function checkMemberField(type, input, statusElement) {
+    const value = input.value.trim();
 
-    const username = this.value.trim();
+    if (!value) {
+        statusElement.textContent = '';
 
-    usernameExists = false;
+        if (type === 'email') {
+            memberEmailExists = false;
+        } else {
+            memberUsernameExists = false;
+        }
 
-    if (username === "") {
-        usernameStatus.textContent = "";
         return;
     }
 
-    fetch("check_admin_account.php?type=username&value=" + encodeURIComponent(username))
-        .then(response => response.json())
-        .then(data => {
+    fetch(
+        'check_member_account.php?type=' +
+        encodeURIComponent(type) +
+        '&value=' +
+        encodeURIComponent(value)
+    )
+    .then(response => response.json())
+    .then(data => {
+        const exists = data.exists === true;
 
-            console.log("USERNAME CHECK:", data);
+        if (type === 'email') {
+            memberEmailExists = exists;
+        } else {
+            memberUsernameExists = exists;
+        }
 
-            if (data.status === "exists") {
+        statusElement.textContent = exists
+            ? 'Already exists'
+            : 'Available';
 
-                usernameStatus.textContent = "⚠ Username already taken";
-                usernameStatus.style.color = "red";
+        statusElement.style.color = exists ? 'red' : 'green';
+    })
+    .catch(() => {
+        statusElement.textContent = 'Could not verify right now';
+        statusElement.style.color = 'gray';
+    });
+}
 
-                usernameExists = true;
+const memberUsername = document.getElementById('mem_username');
+const memberEmail = document.getElementById('mem_email');
 
-            } else if (data.status === "available") {
-
-                usernameStatus.textContent = "✓ Username available";
-                usernameStatus.style.color = "green";
-
-                usernameExists = false;
-
-            }
-
-        })
-        .catch(error => {
-
-            console.error("Username check error:", error);
-
-        });
-
+memberUsername.addEventListener('input', () => {
+    checkMemberField(
+        'username',
+        memberUsername,
+        document.getElementById('mem_username_status')
+    );
 });
 
+memberEmail.addEventListener('input', () => {
+    checkMemberField(
+        'email',
+        memberEmail,
+        document.getElementById('mem_email_status')
+    );
+});
 
-// ============================
-// FORM VALIDATION
-// ============================
-
+/*
+|--------------------------------------------------------------------------
+| FORM VALIDATION
+|--------------------------------------------------------------------------
+*/
 
 function validateAdminForm() {
+    if (!completedPolicies.terms || !completedPolicies.privacy) {
+        alert('Please read both the Terms and Conditions and Privacy Policy first.');
+        return false;
+    }
 
-    if (emailExists) {
-        alert("This email is already registered.");
+    if (!document.getElementById('admin_accept_terms').checked) {
+        alert('Please check the agreement box before registering.');
+        return false;
+    }
+
+    if (adminEmailExists) {
+        alert('This email is already registered.');
         adminEmail.focus();
         return false;
     }
 
-    if (usernameExists) {
-        alert("This username is already taken.");
+    if (adminUsernameExists) {
+        alert('This username is already taken.');
         adminUsername.focus();
         return false;
     }
 
     if (passwordInput.value.length < 6) {
-        alert("Password must be at least 6 characters.");
+        alert('Password must be at least 6 characters.');
         passwordInput.focus();
         return false;
     }
 
     if (passwordInput.value !== confirmPasswordInput.value) {
-        alert("Passwords do not match.");
+        alert('Passwords do not match.');
         confirmPasswordInput.focus();
         return false;
     }
@@ -1710,102 +1420,91 @@ function validateAdminForm() {
     return true;
 }
 
-
 function validateMemberForm() {
+    if (!completedPolicies.terms || !completedPolicies.privacy) {
+        alert('Please read both the Terms and Conditions and Privacy Policy first.');
+        return false;
+    }
+
+    if (!document.getElementById('member_accept_terms').checked) {
+        alert('Please check the agreement box before registering.');
+        return false;
+    }
 
     if (memberEmailExists) {
-        alert("This email is already registered.");
+        alert('This email is already registered.');
         memberEmail.focus();
         return false;
     }
 
     if (memberUsernameExists) {
-        alert("This username is already taken.");
+        alert('This username is already taken.');
         memberUsername.focus();
         return false;
     }
-    
-   if (mem_pass.value !== mem_confirm_pass.value) {
-        alert("Passwords do not match.");
-        mem_confirm_pass.focus();
+
+    if (memPass.value.length < 6) {
+        alert('Password must be at least 6 characters.');
+        memPass.focus();
         return false;
     }
 
+    if (memPass.value !== memConfirmPass.value) {
+        alert('Passwords do not match.');
+        memConfirmPass.focus();
+        return false;
+    }
 
     return true;
 }
 
-const memberUsername = document.getElementById("mem_username");
-const memberEmail = document.getElementById("mem_email");
+/*
+|--------------------------------------------------------------------------
+| PHP-GENERATED MESSAGES
+|--------------------------------------------------------------------------
+*/
 
-const memberUsernameStatus = document.getElementById("mem_username_status");
-const memberEmailStatus = document.getElementById("mem_email_status");
-let memberEmailExists = false;
-let memberUsernameExists = false;
+<?php if ($loginError !== ''): ?>
+window.addEventListener('load', function () {
+    const message = <?= json_encode($loginError) ?>;
+    const waitSeconds = <?= (int)$loginWait ?>;
 
-
-function checkMemberField(type, value, statusElement) {
-
-    if (value.trim() === "") {
-        statusElement.textContent = "";
-
-        if (type === "email") memberEmailExists = false;
-        if (type === "username") memberUsernameExists = false;
-
-        return;
+    if (waitSeconds > 0) {
+        showErrorWithCountdown(message, waitSeconds);
+    } else {
+        showError(message);
     }
+});
+<?php endif; ?>
 
-    fetch(
-        "check_member_account.php?type=" +
-        encodeURIComponent(type) +
-        "&value=" +
-        encodeURIComponent(value)
-    )
-    .then(response => response.json())
-    .then(data => {
+<?php if (isset($_GET['signup']) && $_GET['signup'] === 'pending'): ?>
+window.addEventListener('load', () => {
+    alert('Your admin application has been submitted and is pending verification.');
 
-        if (type === "email") memberEmailExists = data.exists;
-        if (type === "username") memberUsernameExists = data.exists;
-
-        if (data.exists) {
-            statusElement.textContent = "Already exists";
-            statusElement.style.color = "red";
-        } else {
-            statusElement.textContent = "Available";
-            statusElement.style.color = "green";
-        }
-
-    })
-    .catch(error => {
-        console.error("Checking error:", error);
-    });
-}
-
-
-
-memberUsername.addEventListener("input", function() {
-
-    checkMemberField(
-        "username",
-        this.value,
-        memberUsernameStatus
-    );
-
+    const url = new URL(window.location.href);
+    url.searchParams.delete('signup');
+    window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
 });
 
+<?php elseif (isset($_GET['signup']) && $_GET['signup'] === 'success'): ?>
+window.addEventListener('load', () => {
+    alert('Your member account has been created successfully. You may now log in.');
 
-memberEmail.addEventListener("input", function() {
-
-    checkMemberField(
-        "email",
-        this.value,
-        memberEmailStatus
-    );
-
+    const url = new URL(window.location.href);
+    url.searchParams.delete('signup');
+    window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
 });
+
+<?php elseif (isset($_GET['signup_error']) && $_GET['signup_error'] === 'exists'): ?>
+window.addEventListener('load', () => {
+    alert('Username or email already exists.');
+
+    const url = new URL(window.location.href);
+    url.searchParams.delete('signup_error');
+    window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+});
+<?php endif; ?>
 </script>
-
-
 
 </body>
 </html>

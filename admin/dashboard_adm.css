@@ -359,6 +359,78 @@ th {
     font-size: 15px;
     font-weight: bold;
 }
+.payout-toast {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    right: 25px;
+    width: 90%;
+    max-width: 420px;
+    background: white;
+    border-left: 5px solid #16a34a;
+    padding: 18px;
+    border-radius: 10px;
+    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.18);
+    z-index: 99999;
+    display: none;
+}
+
+.payout-toast.show {
+    display: block;
+    animation: fadeIn 0.8s ease;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+.payout-toast-content strong {
+    color: #166534;
+    font-size: 17px;
+}
+
+.payout-toast-content p {
+    color: #475569;
+    margin: 10px 0;
+    font-size: 14px;
+}
+
+.payout-toast-content button {
+    background: #16a34a;
+    color: white;
+    border: none;
+    padding: 9px 15px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.close-toast {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    border: none;
+    background: transparent;
+    font-size: 22px;
+    cursor: pointer;
+}
+
+@keyframes payoutSlideIn {
+    from {
+        opacity: 0;
+        transform: translateX(30px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
 /*---------------------------------------------480------------------------------------------------------*/
 
 @media (min-width: 320px) and (max-width: 481px) {
@@ -573,9 +645,9 @@ th {
         display: none;
     }
 
-    .sidebar {
-        transform: translateX(0);
-    }
+        .sidebar {
+            transform: translateX(0);
+        }
 
     .summary-cards {
         display: grid;

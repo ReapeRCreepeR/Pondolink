@@ -3,6 +3,10 @@ session_start();
 
 require_once __DIR__ . "/../db.php";
 
+if (!isset($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
 if (!isset($_SESSION['admin_id'])) {
     header("Location: ../../homepage.php");
     exit;
@@ -48,19 +52,73 @@ $result = $stmt->get_result();
 
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Pending Payments | PondoLink</title>
-
+    <link rel="stylesheet" href="dashboard_adm.css">
+    <link rel="stylesheet" href="../dashboard_adm.css">
     <link rel="stylesheet" href="payments.css">
-</head>
+    <script src="payments.js"></script>
 
+    <title>Document</title>
+</head>
 <body>
 
-    <div class="container">
+    <div class="dashboard-container">
+        <!-- TOP NAVBAR -->
+<?php ?>
+    <nav class="navbar">
+    <div class="navbar-left">
+        <div class="logo">PondoLink</div>
+    </div>
+            <!--<button class="nav-btn">🔔</button>-->
+
+    <div class="admin-profile">
+
+    <div class="navbar-right"><!--FOR PC-->
+        <div class="nameDate">
+        <p>Date: <span class="date" id="currentDate1"></span></p>
+
+
+    <div class="desktop-info">
+
+        <?php
+            if(isset($_SESSION['admin_fullname'])){
+    echo "<span> Name: " .$_SESSION['admin_fullname']."</span>  ";
+            } elseif(isset($_SESSION['member_fullname'])){
+    echo "<span>Logged in as ".$_SESSION['member_fullname']."</span>";
+            } else {    echo "<span>Not logged in</span>";
+}
+?>
+                </div>
+            </div>
+        </div>  
+    </div>
+   <form action="../logout.php" method="post" style="display:inline;">
+            <button type="submit" class="logout-btn">Logout</button>
+        </form>
+</nav>
+</div>
+<button class="menu-toggle-out" onclick="toggleSidebar()">☰</button>
+
+
+        <!-- Logout button -->
+
+        <div class="main-wrapper">
+            <!-- SIDEBAR MENU -->
+            <aside class="sidebar">
+                <ul class="menu">
+                    <br><br><br>
+                    <button class="menu-toggle-in" onclick="toggleSidebar()">☰</button>
+                    <?php include '../sidebar.php'; ?>
+                </ul>
+            </aside>
+
+            <!-- MAIN CONTENT -->
+            <main class="content">
+ 
+<div class="container">
+
 
         <h1>Pending Payments</h1>
 
@@ -81,6 +139,7 @@ $result = $stmt->get_result();
                             <th>Method</th>
                             <th>Payment Date</th>
                             <th>Receipt</th>
+                            <th>Action</th>
                         </tr>
                     </thead>
 
@@ -123,12 +182,12 @@ $result = $stmt->get_result();
                                         !empty($row['receipt_image'])
                                     ): ?>
 
-                                        <a
-                                            href="../../<?= htmlspecialchars($row['receipt_image']) ?>"
-                                            target="_blank"
+                                       <button
+                                            type="button"
+                                            onclick="viewReceipt('../../<?= htmlspecialchars($row['receipt_image'], ENT_QUOTES) ?>')"
                                         >
                                             View Receipt
-                                        </a>
+                                        </button>
 
                                     <?php else: ?>
 
@@ -137,7 +196,29 @@ $result = $stmt->get_result();
                                     <?php endif; ?>
 
                                 </td>
+    <td>
+    <form action="payment-actions.php" method="POST" class="payment-form">
 
+        <input type="hidden" name="payment_id"
+            value="<?= (int)$row['payment_id'] ?>">
+
+        <input type="hidden" name="csrf_token"
+            value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+
+        <button type="button" class="approve-btn"
+            onclick="openConfirmation(this, 'approve')">
+            Approve
+        </button>
+
+        <button type="button" class="reject-btn"
+            onclick="openConfirmation(this, 'reject')">
+            Reject
+        </button>
+
+        <input type="hidden" name="action" value="">
+
+    </form>
+    </td>
                             </tr>
 
                         <?php endwhile; ?>
@@ -155,13 +236,65 @@ $result = $stmt->get_result();
             </p>
 
         <?php endif; ?>
+    <div id="receiptModal" class="receipt-modal">
+
+    <div class="receipt-content">
+
+        <button class="close-receipt" onclick="closeReceipt()">
+            &times;
+        </button>
+
+        <h2>Payment Receipt</h2>
+
+        <img id="receiptPreview" src="" alt="Payment Receipt">
 
     </div>
 
+    </div>
+</div>
+
+
+<div class="confirmation-overlay" id="confirmationModal">
+
+    <div class="confirmation-box">
+
+        <h2 id="confirmationTitle">Confirm Action</h2>
+
+        <p id="confirmationMessage"></p>
+
+        <p class="warning-message">
+            This action cannot be undone. Please verify the payment details before continuing.
+        </p>
+
+        <div class="confirmation-buttons">
+
+            <button type="button" onclick="closeConfirmation()">
+                Cancel
+            </button>
+
+            <button type="button" id="confirmActionBtn">
+                Confirm
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+</div>
+
+    <script>
+            function toggleSidebar() {
+        document.querySelector('.sidebar').classList.toggle('active');
+            }
+        const currentDate = new Date().toDateString();
+
+const date1 = document.getElementById('currentDate1');
+const date2 = document.getElementById('currentDate2');
+
+date1.textContent = currentDate;
+date2.textContent = currentDate;
+    </script>
+    
 </body>
 </html>
-
-<?php
-$stmt->close();
-$conn->close();
-?>

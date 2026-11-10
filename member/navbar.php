@@ -22,10 +22,12 @@
 
             <!--<button class="dropdown-btn">▼</button>-->
 
-            <!-- Logout button -->
-            <form action="/OnlinePaluwaganSystem/homepage.php" method="post" style="display:inline;">
-                <button type="submit" class="logout-btn">Logout</button>
-            </form>
+    <form action="logout.php" method="POST">
+    <input type="hidden" name="csrf_token"
+           value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
+
+    <button type="submit" class="logout-btn">Logout</button>
+</form>
 
 </nav>
         <button class="menu-toggle-out" onclick="toggleSidebar()">☰</button>

@@ -1,7 +1,9 @@
 <?php
 
 session_start();
-
+if (empty($_SESSION['logout_csrf_token'])) {
+    $_SESSION['logout_csrf_token'] = bin2hex(random_bytes(32));
+}
 require_once 'db_connect.php';
 
 if (
@@ -106,13 +108,14 @@ if ($result_organizers) {
 
         <!-- LOGOUT -->
 
-        <form action="logout.php" method="post" style="display:inline;">
-
-            <button type="submit" class="logout-btn">
-                Logout
-            </button>
-
-        </form>
+<form action="logout.php" method="POST">
+    <input
+        type="hidden"
+        name="csrf_token"
+        value="<?php echo htmlspecialchars($_SESSION['logout_csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"
+    >
+    <button type="submit" class="logout-btn">Logout</button>
+</form>
 
     </nav>
 

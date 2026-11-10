@@ -64,6 +64,7 @@ if (isset($_POST['update_password'])) {
         .container {
             display: flex;
             gap: 20px; 
+            padding: 10px;
         }
 
 
@@ -95,7 +96,7 @@ if (isset($_POST['update_password'])) {
     cursor: pointer;
 }
         
-@media(min-width:769px) and (max-width:1441px){
+@media(min-width:769px) and (max-width:2560px){
     .content {
     margin-left: 260px;
     width: calc(100% - 260px);
@@ -171,10 +172,11 @@ if (isset($_POST['update_password'])) {
              
 
             </h1>
- 
+             <button class="menu-toggle-out" onclick="toggleSidebar()">☰</button>
+
 
 <div class="container">
-    
+
     <div class="group-box group-pending">
 <h2>Change Password</h2>
 

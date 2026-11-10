@@ -113,24 +113,19 @@
         }
 
         .action-buttons {
-            display: flex;
             gap: 10px;
             margin-top: 25px;
         }
 
         .action-buttons button {
-            flex: 1;
             padding: 12px;
             border: none;
             border-radius: 7px;
             font-size: 15px;
             cursor: pointer;
+            text-align:right;
         }
 
-        .raffle-btn {
-            background: #555;
-            color: white;
-        }
 
         .create-btn {
             background: #222;
@@ -259,15 +254,26 @@
 }
 
 .change-member-btn {
-    margin-left: 8px;
+    background-color: #2563EB;
+    color: white;
+    padding: 8px 16px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: 0.2s;
+}
 
-    padding: 5px 9px;
+.change-member-btn:hover {
+    background-color: #1D4ED8;
+}
+.remove-member-btn {
+    margin-left: 8px;
+        padding: 8px 16px;
 
     border: none;
-    border-radius: 5px;
-
-    background: #ddd;
-
+    border-radius: 6px;
+    background: #dc3545;
+    color: white;
     cursor: pointer;
 }
 .member-counter{

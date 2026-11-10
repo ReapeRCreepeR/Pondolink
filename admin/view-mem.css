@@ -8,6 +8,7 @@
         .container {
             display: flex;
             gap: 20px; 
+            padding: 20px;
 }
         table {
             border-collapse: collapse;
@@ -59,6 +60,8 @@
     .search-box{
         width:80%;
     }
+
+
 
 }
       

@@ -1,0 +1,464 @@
+
+<?php
+session_start();
+date_default_timezone_set("Asia/Manila");
+
+// Check admin authentication first
+if (!isset($_SESSION['admin_id'])) {
+    header("Location: ../../homepage.php");
+    exit;
+}
+
+// CSRF token
+if (!isset($_SESSION['payout_csrf_token'])) {
+    $_SESSION['payout_csrf_token'] = bin2hex(random_bytes(32));
+}
+
+require_once __DIR__ . "/../db.php";
+require_once __DIR__ . "/../../includes/overdue-monitor.php";
+
+// Check overdue cycles
+checkOverdueCycles($conn);
+
+$group_id = (int) $_SESSION['admin_id'];
+
+$now = new DateTimeImmutable(
+    "now",
+    new DateTimeZone("Asia/Manila")
+);
+
+$payoutRows = [];
+$cycleCompletion = [];
+$loadError = false;
+
+$sql = "
+    SELECT
+        p.id AS payout_id,
+        p.cycle_id,
+        p.slot_id,
+        p.recipient_id,
+        p.amount AS payout_amount,
+        p.status AS payout_status,
+        p.released_at,
+
+        c.name AS cycle_name,
+        c.is_paused,
+
+        s.slot_number,
+        s.scheduled_date,
+
+        m.fullname AS recipient_name,
+
+        COALESCE(cs.total_contributions, 0) AS total_contributions,
+        COALESCE(cs.paid_contributions, 0) AS paid_contributions,
+        COALESCE(cs.collected_amount, 0) AS collected_amount,
+
+        CASE
+            WHEN COALESCE(cs.total_contributions, 0) > 0
+            AND cs.paid_contributions = cs.total_contributions
+            AND cs.collected_amount = p.amount
+            THEN 1
+            ELSE 0
+        END AS contributions_complete
+
+    FROM payout p
+
+    INNER JOIN cycles c
+        ON p.cycle_id = c.id
+
+    INNER JOIN cycle_slots s
+        ON p.slot_id = s.id
+        AND p.cycle_id = s.cycle_id
+
+    INNER JOIN member_log m
+        ON p.recipient_id = m.id
+
+    LEFT JOIN (
+        SELECT
+            cycle_id,
+            slot_id,
+            COUNT(*) AS total_contributions,
+
+            SUM(
+                CASE
+                    WHEN status = 'paid' THEN 1
+                    ELSE 0
+                END
+            ) AS paid_contributions,
+
+            SUM(
+                CASE
+                    WHEN status = 'paid' THEN amount
+                    ELSE 0
+                END
+            ) AS collected_amount
+
+        FROM contribution
+        GROUP BY cycle_id, slot_id
+
+    ) cs
+        ON cs.cycle_id = p.cycle_id
+        AND cs.slot_id = p.slot_id
+
+    WHERE c.group_id = ?
+    AND c.archived_at IS NULL
+
+    ORDER BY s.scheduled_date ASC, s.slot_number ASC
+";
+
+try {
+
+    $stmt = $conn->prepare($sql);
+
+    if (!$stmt) {
+        throw new Exception($conn->error);
+    }
+
+    $stmt->bind_param("i", $group_id);
+
+    if (!$stmt->execute()) {
+        throw new Exception($stmt->error);
+    }
+
+    $result = $stmt->get_result();
+
+    $payoutRows = $result->fetch_all(MYSQLI_ASSOC);
+
+    // Check completion of every cycle
+    foreach ($payoutRows as $row) {
+
+        $cycleId = (int) $row['cycle_id'];
+
+        if (!isset($cycleCompletion[$cycleId])) {
+            $cycleCompletion[$cycleId] = [
+                'complete' => true,
+                'payout_count' => 0
+            ];
+        }
+
+        $cycleCompletion[$cycleId]['payout_count']++;
+
+        if (
+            $row['payout_status'] !== 'released' ||
+            (int) $row['contributions_complete'] !== 1 ||
+            (int) $row['is_paused'] === 1
+        ) {
+            $cycleCompletion[$cycleId]['complete'] = false;
+        }
+    }
+
+    $stmt->close();
+
+} catch (Throwable $error) {
+
+    error_log($error->getMessage());
+    $loadError = true;
+}
+
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link rel="stylesheet" href="payouts.css">
+    <link rel="stylesheet" href="../dashboard_adm.css">
+
+    <title>Payout Schedule | PondoLink</title>
+</head>
+
+<body>
+
+<div class="dashboard-container">
+
+    <?php include '../navbar.php'; ?>
+
+    <button
+        class="menu-toggle-out"
+        type="button"
+        onclick="toggleSidebar()"
+    >
+        ☰
+    </button>
+
+    <div class="main-wrapper">
+
+        <aside class="sidebar">
+
+            <ul class="menu">
+
+                <br><br><br>
+
+                <button
+                    class="menu-toggle-in"
+                    type="button"
+                    onclick="toggleSidebar()"
+                >
+                    ☰
+                </button>
+
+                <?php include '../sidebar.php'; ?>
+
+            </ul>
+
+        </aside>
+
+        <main class="content">
+
+            <div class="payout-page">
+
+                <h1>Payout Schedule</h1>
+
+                <p class="description">
+                    Monitor scheduled payouts and check contribution eligibility.
+                </p>
+
+                <?php if ($loadError): ?>
+
+                    <div class="error-state">
+                        Unable to load the payout schedule.
+                        Please try again later.
+                    </div>
+
+                <?php elseif (empty($payoutRows)): ?>
+
+                    <div class="empty-state">
+                        No active payout records found.
+                        Create a cycle to generate new payout records.
+                        Completed and archived cycles can be viewed in Archive History.
+                    </div>
+
+                <?php else: ?>
+
+                    <div class="payout-table-container">
+
+                        <table class="payout-table">
+
+                            <thead>
+                                <tr>
+                                    <th>Cycle</th>
+                                    <th>Slot</th>
+                                    <th>Recipient</th>
+                                    <th>Scheduled Date</th>
+                                    <th>Payout Amount</th>
+                                    <th>Collected</th>
+                                    <th>Contributions</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+
+                                <?php
+                                // Prevent showing the archive button multiple times
+                                // for the same cycle.
+                                $archiveButtonShown = [];
+                                ?>
+
+                                <?php foreach ($payoutRows as $row): ?>
+
+                                    <?php
+
+                                    $cycleId = (int) $row['cycle_id'];
+
+                                    $scheduledDate = new DateTimeImmutable(
+                                        $row['scheduled_date'],
+                                        new DateTimeZone("Asia/Manila")
+                                    );
+
+                                    $dateHasArrived = $scheduledDate <= $now;
+
+                                    $totalContributions = (int) $row['total_contributions'];
+                                    $paidContributions = (int) $row['paid_contributions'];
+
+                                    $collectedAmount = (float) $row['collected_amount'];
+                                    $payoutAmount = (float) $row['payout_amount'];
+
+                                    $isCycleComplete =
+                                        isset($cycleCompletion[$cycleId]) &&
+                                        $cycleCompletion[$cycleId]['complete'] === true &&
+                                        $cycleCompletion[$cycleId]['payout_count'] > 0;
+
+                                    // Determine payout status
+                                    if ($row['payout_status'] === 'released') {
+
+                                        $status = "Released";
+                                        $statusClass = "status-released";
+
+                                    } elseif ((int) $row['is_paused'] === 1) {
+
+                                        $status = "Cycle Paused";
+                                        $statusClass = "status-paused";
+
+                                    } elseif (!$dateHasArrived) {
+
+                                        $status = "Scheduled";
+                                        $statusClass = "status-scheduled";
+
+                                    } elseif ((int) $row['contributions_complete'] === 1) {
+
+                                        $status = "Ready for Payout";
+                                        $statusClass = "status-ready";
+
+                                    } else {
+
+                                        $status = "Waiting for Contributions";
+                                        $statusClass = "status-waiting";
+
+                                    }
+
+                                    ?>
+
+                                    <tr>
+
+                                        <td>
+                                            <?= htmlspecialchars($row['cycle_name'], ENT_QUOTES, 'UTF-8') ?>
+                                        </td>
+
+                                        <td>
+                                            Slot <?= (int) $row['slot_number'] ?>
+                                        </td>
+
+                                        <td>
+                                            <?= htmlspecialchars($row['recipient_name'], ENT_QUOTES, 'UTF-8') ?>
+                                        </td>
+
+                                        <td>
+                                            <?= $scheduledDate->format("M d, Y - g:i A") ?>
+                                        </td>
+
+                                        <td>
+                                            ₱<?= number_format($payoutAmount, 2) ?>
+                                        </td>
+
+                                        <td>
+                                            ₱<?= number_format($collectedAmount, 2) ?>
+                                            /
+                                            ₱<?= number_format($payoutAmount, 2) ?>
+                                        </td>
+
+                                        <td>
+                                            <?= $paidContributions ?>
+                                            /
+                                            <?= $totalContributions ?>
+                                        </td>
+
+                                        <td>
+                                            <span class="payout-status <?= htmlspecialchars($statusClass, ENT_QUOTES, 'UTF-8') ?>">
+                                                <?= htmlspecialchars($status, ENT_QUOTES, 'UTF-8') ?>
+                                            </span>
+                                        </td>
+
+                                        <td>
+
+                                            <?php if ($isCycleComplete): ?>
+
+                                                <?php if (empty($archiveButtonShown[$cycleId])): ?>
+
+                                                    <?php
+                                                    $archiveButtonShown[$cycleId] = true;
+                                                    ?>
+
+                                                    <form
+                                                        action="archive-cycle.php"
+                                                        method="POST"
+                                                        onsubmit="return confirm('Are you sure you want to archive this completed cycle? Its financial records will be preserved.');"
+                                                    >
+
+                                                        <input
+                                                            type="hidden"
+                                                            name="csrf_token"
+                                                            value="<?= htmlspecialchars(
+                                                                $_SESSION['payout_csrf_token'],
+                                                                ENT_QUOTES,
+                                                                'UTF-8'
+                                                            ) ?>"
+                                                        >
+
+                                                        <input
+                                                            type="hidden"
+                                                            name="cycle_id"
+                                                            value="<?= $cycleId ?>"
+                                                        >
+
+                                                        <button
+                                                            type="submit"
+                                                            class="archive-cycle-btn"
+                                                        >
+                                                            Archive Cycle
+                                                        </button>
+
+                                                    </form>
+
+                                                <?php else: ?>
+
+                                                    <span>Completed</span>
+
+                                                <?php endif; ?>
+
+                                            <?php elseif (
+                                                $row['payout_status'] === 'pending' &&
+                                                (int) $row['is_paused'] === 0 &&
+                                                $dateHasArrived &&
+                                                (int) $row['contributions_complete'] === 1
+                                            ): ?>
+
+                                                <a
+                                                    href="review-payout.php?payout_id=<?= (int) $row['payout_id'] ?>"
+                                                    class="review-payout-btn"
+                                                >
+                                                    Review Payout
+                                                </a>
+
+                                            <?php elseif ($row['payout_status'] === 'released'): ?>
+
+                                                <span>Completed</span>
+
+                                            <?php else: ?>
+
+                                                <span>Not Available</span>
+
+                                            <?php endif; ?>
+
+                                        </td>
+
+                                    </tr>
+
+                                <?php endforeach; ?>
+
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+                <?php endif; ?>
+
+            </div>
+
+        </main>
+
+    </div>
+
+</div>
+
+<script>
+
+function toggleSidebar() {
+    document.querySelector('.sidebar')?.classList.toggle('active');
+}
+
+const currentDate = document.getElementById('currentDate1');
+
+if (currentDate) {
+    currentDate.textContent = new Date().toDateString();
+}
+
+</script>
+
+</body>
+</html>

@@ -1,4 +1,9 @@
-
+<?php 
+session_start();
+if (empty($_SESSION['logout_csrf_token'])) {
+    $_SESSION['logout_csrf_token'] = bin2hex(random_bytes(32));
+}
+?>
 
 <!DOCTYPE html>
 <html lang="en">
@@ -13,7 +18,6 @@
 <body>
     <div class="dashboard-container">
         <!-- TOP NAVBAR -->
-<?php session_start(); ?>
     <nav class="navbar">
     <div class="navbar-left">
         <div class="logo">PondoLink</div>
@@ -41,9 +45,14 @@
             </div>
         </div>  
     </div>
-   <form action="logout.php" method="post" style="display:inline;">
-            <button type="submit" class="logout-btn">Logout</button>
-        </form>
+  <form action="logout.php" method="POST">
+    <input
+        type="hidden"
+        name="csrf_token"
+        value="<?php echo htmlspecialchars($_SESSION['logout_csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"
+    >
+    <button type="submit" class="logout-btn">Logout</button>
+</form>
 </nav>
 </div>
 <button class="menu-toggle-out" onclick="toggleSidebar()">☰</button>

@@ -1,0 +1,269 @@
+
+body {
+    overflow-y: hidden;
+}
+/* MAIN CONTENT */
+
+.content {
+    margin-left: 250px;
+    width: calc(100% - 250px);
+    min-height: 100vh;
+    padding: 30px;
+}
+
+.container {
+    width: calc(100% - 60px);
+    max-width: 1400px;
+    margin: 30px auto;
+    padding: 25px;
+    background: #ffffff;
+    border-radius: 12px;
+    box-sizing: border-box;
+}
+
+.container h1 {
+    font-size: 26px;
+    margin-bottom: 8px;
+    color: #1e293b;
+}
+
+.container > p {
+    color: #64748b;
+    margin-bottom: 25px;
+}
+
+/* PAYMENT TABLE */
+
+.table-container {
+    width: 100%;
+    margin-top: 25px;
+    overflow-x: auto;
+    background: white;
+    border-radius: 10px;
+}
+
+table {
+    width: 100%;
+    min-width: 950px;
+    border-collapse: collapse;
+}
+
+th,
+td {
+    padding: 15px;
+    text-align: left;
+    border-bottom: 1px solid #e5e7eb;
+    white-space: nowrap;
+}
+
+th {
+    background: #1e3a8a;
+    color: white;
+}
+
+tbody tr:hover {
+    background: #f8fafc;
+}
+
+.no-payments {
+    margin-top: 25px;
+    padding: 20px;
+    background: white;
+    border-radius: 10px;
+    color: #64748b;
+}
+
+/* BUTTONS */
+
+button {
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+td button:not(.approve-btn):not(.reject-btn) {
+    padding: 9px 15px;
+    background: #1e3a8a;
+    color: white;
+}
+
+td button:not(.approve-btn):not(.reject-btn):hover {
+    background: #172554;
+}
+
+/* APPROVE AND REJECT */
+
+td form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.approve-btn,
+.reject-btn {
+    padding: 9px 13px;
+    color: white;
+    white-space: nowrap;
+}
+
+.approve-btn {
+    background: #16a34a;
+}
+
+.reject-btn {
+    background: #dc2626;
+}
+
+.approve-btn:hover {
+    background: #15803d;
+}
+
+.reject-btn:hover {
+    background: #b91c1c;
+}
+
+/* RECEIPT MODAL */
+
+.receipt-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.7);
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+    z-index: 9999;
+}
+
+.receipt-content {
+    position: relative;
+    background: white;
+    padding: 25px;
+    border-radius: 12px;
+    width: 100%;
+    max-width: 550px;
+    max-height: 90vh;
+    overflow-y: auto;
+    text-align: center;
+}
+
+.receipt-content img {
+    max-width: 100%;
+    max-height: 65vh;
+    object-fit: contain;
+}
+
+.close-receipt {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background: #dc2626;
+    color: white;
+    font-size: 22px;
+    padding: 3px 11px;
+}
+
+/* CONFIRMATION MODAL */
+
+.confirmation-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    justify-content: center;
+    align-items: center;
+    z-index: 10000;
+    padding: 20px;
+}
+
+.confirmation-box {
+    background: white;
+    width: 100%;
+    max-width: 420px;
+    padding: 25px;
+    border-radius: 12px;
+    text-align: center;
+}
+
+.confirmation-box h2 {
+    margin-top: 0;
+}
+
+.confirmation-box p {
+    line-height: 1.5;
+}
+
+.warning-message {
+    color: #dc2626;
+    font-weight: bold;
+    font-size: 13px;
+}
+
+.confirmation-buttons {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 25px;
+}
+
+.confirmation-buttons button {
+    padding: 10px 20px;
+}
+
+.confirmation-buttons button:first-child {
+    background: #e5e7eb;
+    color: #1f2937;
+}
+
+.confirmation-buttons button:last-child {
+    color: white;
+}
+
+/* TOAST */
+
+.payment-toast {
+    position: fixed;
+    top: 25px;
+    right: 25px;
+    padding: 15px 22px;
+    border-radius: 8px;
+    color: white;
+    opacity: 0;
+    transform: translateX(120%);
+    transition: 0.3s ease;
+    z-index: 20000;
+}
+
+.payment-toast.show {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.payment-toast.success {
+    background: #16a34a;
+}
+
+.payment-toast.error {
+    background: #dc2626;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 768px) {
+
+    .content {
+        margin-left: 0;
+        width: 100%;
+        padding: 20px 12px;
+    }
+
+    .container h1 {
+        font-size: 22px;
+    }
+
+    .confirmation-box {
+        padding: 20px;
+    }
+
+}

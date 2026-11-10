@@ -34,6 +34,7 @@ $stmt = $conn->prepare("
         ON c.id = con.cycle_id
     WHERE c.group_id = ?
       AND con.member_id = ?
+      AND c.archived_at IS NULL
     ORDER BY c.id DESC
     LIMIT 1
 ");
@@ -78,7 +79,11 @@ if ($cycle) {
             ON cs.member_id = recipient.id
 
         LEFT JOIN payment p
-            ON con.id = p.contribution_id
+            ON p.id = (
+                SELECT MAX(p2.id)
+                FROM payment p2
+                WHERE p2.contribution_id = con.id
+            )
 
         LEFT JOIN payout py
             ON cs.id = py.slot_id
@@ -252,44 +257,44 @@ if ($cycle) {
 
 <div class="contribution-list">
 
-    <?php if (!empty($slots)): ?>
+        <?php if (!empty($slots)): ?>
 
-        <?php foreach ($slots as $slot): ?>
+            <?php foreach ($slots as $slot): ?>
 
-            <?php
-            $paymentStatus = $slot['payment_status'] ?? null;
+                <?php
+                $paymentStatus = $slot['payment_status'] ?? null;
 
-            if ($slot['contribution_status'] === 'paid') {
-                $statusText = 'Paid';
-                $buttonText = 'Payment Approved';
-                $canSubmit = false;
+                if ($slot['contribution_status'] === 'paid') {
+                    $statusText = 'Paid';
+                    $buttonText = 'Payment Approved';
+                    $canSubmit = false;
 
-            } elseif ($paymentStatus === 'pending') {
-                $statusText = 'Under Review';
-                $buttonText = 'Waiting for Review';
-                $canSubmit = false;
+                } elseif ($paymentStatus === 'pending') {
+                    $statusText = 'Under Review';
+                    $buttonText = 'Waiting for Review';
+                    $canSubmit = false;
 
-            } elseif (!$slot['is_open']) {
-                $statusText = 'Locked';
-                $buttonText = 'Waiting for Previous Payout';
-                $canSubmit = false;
+                } elseif (!$slot['is_open']) {
+                    $statusText = 'Locked';
+                    $buttonText = 'Waiting for Previous Payout';
+                    $canSubmit = false;
 
-            } elseif ($paymentStatus === 'rejected') {
-                $statusText = 'Rejected';
-                $buttonText = 'Resubmit Payment';
-                $canSubmit = true;
+                } elseif ($paymentStatus === 'rejected') {
+                    $statusText = 'Rejected';
+                    $buttonText = 'Resubmit Payment';
+                    $canSubmit = true;
 
-            } else {
-                $statusText = 'Pending';
-                $buttonText = 'Submit Payment';
-                $canSubmit = true;
-            }
+                } else {
+                    $statusText = 'Pending';
+                    $buttonText = 'Submit Payment';
+                    $canSubmit = true;
+                }
 
-            $dueDate = date(
-                "F d, Y - g:i A",
-                strtotime($slot['scheduled_date'])
-            );
-            ?>
+                $dueDate = date(
+                    "F d, Y - g:i A",
+                    strtotime($slot['scheduled_date'])
+                );
+                ?>
 
             <div class="contribution-card">
 

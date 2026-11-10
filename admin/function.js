@@ -28,3 +28,4 @@ function displayCurrentDate() {
 }
 
 window.addEventListener('DOMContentLoaded', displayCurrentDate);
+

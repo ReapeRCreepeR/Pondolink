@@ -1,7 +1,8 @@
+
 <?php
 session_start();
 
-require_once __DIR__ . '/../db.php'; // provides $conn
+require_once __DIR__ . '/../db.php';
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
@@ -28,10 +29,14 @@ if (!$cycleId || $cycleId <= 0) {
 try {
     $conn->begin_transaction();
 
-    // 1. Verify ownership and lock the row
+    // 1. Verify ownership and lock the cycle
     $cycleStmt = $conn->prepare(
-        "SELECT id FROM cycles WHERE id = ? AND group_id = ? FOR UPDATE"
+        "SELECT id, status, archived_at
+         FROM cycles
+         WHERE id = ? AND group_id = ?
+         FOR UPDATE"
     );
+
     $cycleStmt->bind_param('ii', $cycleId, $adminId);
     $cycleStmt->execute();
     $cycle = $cycleStmt->get_result()->fetch_assoc();
@@ -43,63 +48,137 @@ try {
         );
     }
 
-    // 2. Block deletion if any payment has been made
-    $paymentStmt = $conn->prepare(
-        "SELECT COUNT(*) AS paid_count
-         FROM contribution
-         WHERE cycle_id = ? AND status = 'paid'"
-    );
-    $paymentStmt->bind_param('i', $cycleId);
-    $paymentStmt->execute();
-    $paid = (int) $paymentStmt->get_result()->fetch_assoc()['paid_count'];
-    $paymentStmt->close();
-
-    if ($paid > 0) {
+    // 2. Do not delete finalized or archived cycles
+    if ($cycle['status'] === 'finalized' || $cycle['archived_at'] !== null) {
         throw new RuntimeException(
-            'This cycle cannot be deleted because a contribution has been paid.'
+            'Finalized or archived cycles cannot be deleted. View them in Archive History.'
         );
     }
 
-    // 3. Remove unpaid/pending contribution rows (they would block the delete via foreign key)
-    $delContrib = $conn->prepare("DELETE FROM contribution WHERE cycle_id = ?");
-    $delContrib->bind_param('i', $cycleId);
-    $delContrib->execute();
-    $delContrib->close();
+    // 3. Block deletion if ANY payment record exists
+    // This includes pending, approved, and rejected payments.
+    $paymentStmt = $conn->prepare(
+        "SELECT p.id
+         FROM payment p
+         INNER JOIN contribution c ON c.id = p.contribution_id
+         WHERE c.cycle_id = ?
+         LIMIT 1"
+    );
 
-    // 4. Remove slots
-    $slotStmt = $conn->prepare("DELETE FROM cycle_slots WHERE cycle_id = ?");
-    $slotStmt->bind_param('i', $cycleId);
-    $slotStmt->execute();
-    $slotStmt->close();
+    $paymentStmt->bind_param('i', $cycleId);
+    $paymentStmt->execute();
+    $hasPayment = $paymentStmt->get_result()->num_rows > 0;
+    $paymentStmt->close();
 
-    // 5. Remove the cycle
+    if ($hasPayment) {
+        throw new RuntimeException(
+            'This cycle cannot be deleted because a member has submitted a payment. Keep the cycle for payment history and accountability.'
+        );
+    }
+
+    // 4. Also protect against paid contributions without a payment record
+    $paidStmt = $conn->prepare(
+        "SELECT id
+         FROM contribution
+         WHERE cycle_id = ? AND status = 'paid'
+         LIMIT 1"
+    );
+
+    $paidStmt->bind_param('i', $cycleId);
+    $paidStmt->execute();
+    $hasPaidContribution = $paidStmt->get_result()->num_rows > 0;
+    $paidStmt->close();
+
+    if ($hasPaidContribution) {
+        throw new RuntimeException(
+            'This cycle cannot be deleted because it contains paid contributions.'
+        );
+    }
+
+    // 5. Block deletion if a payout has already been released
+    $payoutCheck = $conn->prepare(
+        "SELECT id
+         FROM payout
+         WHERE cycle_id = ? AND status = 'released'
+         LIMIT 1"
+    );
+
+    $payoutCheck->bind_param('i', $cycleId);
+    $payoutCheck->execute();
+    $hasReleasedPayout = $payoutCheck->get_result()->num_rows > 0;
+    $payoutCheck->close();
+
+    if ($hasReleasedPayout) {
+        throw new RuntimeException(
+            'This cycle cannot be deleted because a payout has already been released.'
+        );
+    }
+
+    // 6. Remove generated payout schedule rows
+    $delPayout = $conn->prepare(
+        "DELETE FROM payout WHERE cycle_id = ?"
+    );
+
+    $delPayout->bind_param('i', $cycleId);
+    $delPayout->execute();
+    $delPayout->close();
+
+    // 7. Remove pause history
+    $delHistory = $conn->prepare(
+        "DELETE FROM cycle_pause_history WHERE cycle_id = ?"
+    );
+
+    $delHistory->bind_param('i', $cycleId);
+    $delHistory->execute();
+    $delHistory->close();
+
+    // 8. Remove unpaid contribution rows
+    $delContribution = $conn->prepare(
+        "DELETE FROM contribution WHERE cycle_id = ?"
+    );
+
+    $delContribution->bind_param('i', $cycleId);
+    $delContribution->execute();
+    $delContribution->close();
+
+    // 9. Remove cycle slots
+    $delSlots = $conn->prepare(
+        "DELETE FROM cycle_slots WHERE cycle_id = ?"
+    );
+
+    $delSlots->bind_param('i', $cycleId);
+    $delSlots->execute();
+    $delSlots->close();
+
+    // 10. Delete the cycle
     $deleteStmt = $conn->prepare(
         "DELETE FROM cycles WHERE id = ? AND group_id = ?"
     );
+
     $deleteStmt->bind_param('ii', $cycleId, $adminId);
     $deleteStmt->execute();
-    $affected = $deleteStmt->affected_rows;
-    $deleteStmt->close();
 
-    if ($affected !== 1) {
+    if ($deleteStmt->affected_rows !== 1) {
         throw new RuntimeException('The cycle could not be deleted.');
     }
 
+    $deleteStmt->close();
+
     $conn->commit();
 
-        $_SESSION['cycle_message'] = 'Cycle deleted successfully.';
+    $_SESSION['cycle_message'] = 'Cycle deleted successfully.';
     $_SESSION['cycle_message_type'] = 'success';
 
 } catch (Throwable $e) {
     $conn->rollback();
 
-    $_SESSION['cycle_message'] = ($e instanceof RuntimeException)
+    $_SESSION['cycle_message'] = $e instanceof RuntimeException
         ? $e->getMessage()
         : 'Unable to delete the cycle. Please check the database relationships.';
+
     $_SESSION['cycle_message_type'] = 'error';
 
-    // Uncomment while debugging to see the real error:
-    // error_log($e->getMessage());
+    error_log($e->getMessage());
 }
 
 header('Location: view-cycles.php');

@@ -11,11 +11,11 @@ if (!isset($_SESSION['admin_id'])) {
 require_once "../db.php";
 
 $adminId = $_SESSION['admin_id'];
-
 $checkCycle = $conn->prepare("
     SELECT id
     FROM cycles
     WHERE group_id = ?
+    AND archived_at IS NULL
     LIMIT 1
 ");
 
@@ -63,7 +63,7 @@ while ($row = $result->fetch_assoc()) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
    <link rel="stylesheet" href="create-cycle.css">
-
+   <script src="create-cycle.js" defer></script>
     <link rel="stylesheet" href="../dashboard_adm.css">
 
     <title>Document</title>
@@ -353,14 +353,6 @@ while ($row = $result->fetch_assoc()) {
 
 
             <div class="action-buttons">
-
-                <button
-                    type="button"
-                    class="raffle-btn"
-                    onclick="raffleSlots()"
-                >
-                    Raffle / Rolleta
-                </button>
 
                 <button
                     type="submit"
