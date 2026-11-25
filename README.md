@@ -194,6 +194,6 @@ OnlinePaluwaganSystem/
 
 **Development Stack:** HTML, CSS, JavaScript, PHP, and MySQL
 
-Developer: David Daniel Pereyra
+**Developer:** David Daniel Pereyra
 
 *PondoLink is developed for academic purposes to demonstrate the application of web development, database management, and software engineering concepts in solving a practical recordkeeping and financial coordination problem.*
