@@ -30,6 +30,7 @@ function checkOverdueCycles(mysqli $conn): void
                 $conn->begin_transaction();
                 $transactionStarted = true;
 
+                // LOCK THE CYCLE
                 $cycleStmt = $conn->prepare(
                     "SELECT id, is_paused, paused_slot_id
                      FROM cycles
@@ -56,6 +57,40 @@ function checkOverdueCycles(mysqli $conn): void
                     );
                 }
 
+                // CHECK PARTICIPATION STATUS
+                $participantStmt = $conn->prepare(
+                    "SELECT member_id, status
+                     FROM cycle_member_participation
+                     WHERE cycle_id = ?
+                     ORDER BY member_id
+                     FOR UPDATE"
+                );
+
+                $participantStmt->bind_param('i', $cycleId);
+                $participantStmt->execute();
+
+                $participantResult = $participantStmt->get_result();
+
+                $totalParticipants = 0;
+                $activeParticipants = 0;
+
+                while ($participant = $participantResult->fetch_assoc()) {
+                    $totalParticipants++;
+
+                    if ($participant['status'] === 'active') {
+                        $activeParticipants++;
+                    }
+                }
+
+                $participantStmt->close();
+
+                if ($totalParticipants === 0) {
+                    throw new RuntimeException(
+                        "Cycle {$cycleId} has no participation records."
+                    );
+                }
+
+                // GET THE EARLIEST PENDING PAYOUT SLOT
                 $slotStmt = $conn->prepare(
                     "SELECT
                         cs.id AS slot_id,
@@ -86,6 +121,58 @@ function checkOverdueCycles(mysqli $conn): void
                 $slotId = (int) $slot['slot_id'];
                 $deadline = $slot['scheduled_date'];
 
+                // CASE 1: NO ACTIVE PARTICIPANTS
+                if ($activeParticipants === 0) {
+
+                    $pauseStmt = $conn->prepare(
+                        "UPDATE cycles
+                         SET is_paused = 1,
+                             paused_slot_id = ?,
+                             paused_at = NOW(),
+                             pause_reason = 'no_active_participant'
+                         WHERE id = ?
+                           AND is_paused = 0"
+                    );
+
+                    $pauseStmt->bind_param('ii', $slotId, $cycleId);
+                    $pauseStmt->execute();
+
+                    if ($pauseStmt->affected_rows !== 1) {
+                        throw new RuntimeException(
+                            "Unable to pause cycle {$cycleId} because there are no active participants."
+                        );
+                    }
+
+                    $pauseStmt->close();
+
+                    $historyStmt = $conn->prepare(
+                        "INSERT INTO cycle_pause_history
+                            (
+                                cycle_id,
+                                slot_id,
+                                deadline_at,
+                                paused_at,
+                                pause_reason
+                            )
+                         VALUES (?, ?, ?, NOW(), 'no_active_participant')"
+                    );
+
+                    $historyStmt->bind_param(
+                        'iis',
+                        $cycleId,
+                        $slotId,
+                        $deadline
+                    );
+
+                    $historyStmt->execute();
+                    $historyStmt->close();
+
+                    $conn->commit();
+                    $transactionStarted = false;
+                    continue;
+                }
+
+                // CHECK WHETHER THE PAYOUT DEADLINE HAS PASSED
                 $deadlineStmt = $conn->prepare(
                     "SELECT ? <= NOW() AS is_due"
                 );
@@ -105,12 +192,17 @@ function checkOverdueCycles(mysqli $conn): void
                     continue;
                 }
 
+                // GET ACTIVE PARTICIPANTS' CONTRIBUTIONS ONLY
                 $contributionsStmt = $conn->prepare(
-                    "SELECT id, status
-                     FROM contribution
-                     WHERE cycle_id = ?
-                       AND slot_id = ?
-                     ORDER BY id
+                    "SELECT ct.id, ct.status
+                     FROM contribution ct
+                     INNER JOIN cycle_member_participation cmp
+                        ON cmp.cycle_id = ct.cycle_id
+                       AND cmp.member_id = ct.member_id
+                       AND cmp.status = 'active'
+                     WHERE ct.cycle_id = ?
+                       AND ct.slot_id = ?
+                     ORDER BY ct.id
                      FOR UPDATE"
                 );
 
@@ -130,16 +222,19 @@ function checkOverdueCycles(mysqli $conn): void
                 while ($contribution = $result->fetch_assoc()) {
                     $totalContributions++;
 
-                    if ($contribution['status'] !== 'paid') {
-                        $unpaidCount++;
-                    }
+                    if (
+    $contribution['status'] === 'pending' ||
+    $contribution['status'] === 'overdue'
+) {
+    $unpaidCount++;
+}
                 }
 
                 $contributionsStmt->close();
 
                 if ($totalContributions === 0) {
                     throw new RuntimeException(
-                        "No contributions found for slot {$slotId}."
+                        "No active participant contributions found for slot {$slotId}."
                     );
                 }
 
@@ -149,23 +244,30 @@ function checkOverdueCycles(mysqli $conn): void
                     continue;
                 }
 
+                // MARK ONLY ACTIVE PARTICIPANTS' CONTRIBUTIONS OVERDUE
                 $overdueStmt = $conn->prepare(
-                    "UPDATE contribution
-                     SET status = 'overdue'
-                     WHERE cycle_id = ?
-                       AND slot_id = ?
-                       AND status <> 'paid'"
+                    "UPDATE contribution ct
+                     INNER JOIN cycle_member_participation cmp
+                        ON cmp.cycle_id = ct.cycle_id
+                       AND cmp.member_id = ct.member_id
+                       AND cmp.status = 'active'
+                     SET ct.status = 'overdue'
+                     WHERE ct.cycle_id = ?
+                       AND ct.slot_id = ?
+                       AND ct.status <> 'pending'"
                 );
 
                 $overdueStmt->bind_param('ii', $cycleId, $slotId);
                 $overdueStmt->execute();
                 $overdueStmt->close();
 
+                // CASE 2: OVERDUE CONTRIBUTION
                 $pauseStmt = $conn->prepare(
                     "UPDATE cycles
                      SET is_paused = 1,
                          paused_slot_id = ?,
-                         paused_at = NOW()
+                         paused_at = NOW(),
+                         pause_reason = 'overdue_contribution'
                      WHERE id = ?
                        AND is_paused = 0"
                 );
@@ -181,10 +283,17 @@ function checkOverdueCycles(mysqli $conn): void
 
                 $pauseStmt->close();
 
+                // RECORD PAUSE HISTORY
                 $historyStmt = $conn->prepare(
                     "INSERT INTO cycle_pause_history
-                        (cycle_id, slot_id, deadline_at, paused_at)
-                     VALUES (?, ?, ?, NOW())"
+                        (
+                            cycle_id,
+                            slot_id,
+                            deadline_at,
+                            paused_at,
+                            pause_reason
+                        )
+                     VALUES (?, ?, ?, NOW(), 'overdue_contribution')"
                 );
 
                 $historyStmt->bind_param(

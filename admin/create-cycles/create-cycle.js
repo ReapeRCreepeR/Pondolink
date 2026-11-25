@@ -492,13 +492,6 @@ function generateSchedule() {
 
     const start = getCycleStart();
 
-    if (!start) {
-
-        scheduleSection.style.display = "none";
-
-        return;
-
-    }
 
 
     /*
@@ -669,21 +662,7 @@ function generateSchedule() {
         FORMAT PAYOUT DATE
         */
 
-        let displayDate;
-
-        if (type === "5_minutes") {
-
-            displayDate =
-                formatDateTime(payoutDate);
-
-        }
-
-        else {
-
-            displayDate =
-                formatDateOnly(payoutDate);
-
-        }
+ let displayDate = formatDateTime(payoutDate);
 
 
         /*
@@ -1024,6 +1003,20 @@ function formatDateOnly(date) {
         month: "short",
         day: "numeric"
 
+    });
+
+}
+function formatDateTime(date) {
+
+    return date.toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric"
+
+    }) + " | " + date.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true
     });
 
 }

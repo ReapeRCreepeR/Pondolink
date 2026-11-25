@@ -1,19 +1,40 @@
 
 <?php
 
+date_default_timezone_set('Asia/Manila');
+
 require_once __DIR__ . "../../db.php";
+
+// INITIALIZE VARIABLES
 
 $accessDenied = false;
 $hasGroup = true;
+$account_type = '';
+$group_id = 0;
+$member_id = 0;
+
+$cycle = null;
+$slots = [];
+$contributions = [];
+$selectedSlot = null;
+
+$paidCount = 0;
+$pendingCount = 0;
+$notPaidCount = 0;
+$rejectedCount = 0;
+$totalMembers = 0;
+
+// CHECK ACCOUNT SESSION
+
 if (isset($_SESSION['admin_id'])) {
 
     $group_id = (int) $_SESSION['admin_id'];
-    $account_type = "admin";
+    $account_type = 'admin';
 
 } elseif (isset($_SESSION['member_id'])) {
 
     $member_id = (int) $_SESSION['member_id'];
-    $account_type = "member";
+    $account_type = 'member';
 
     $memberStmt = $conn->prepare("
         SELECT group_id
@@ -28,16 +49,15 @@ if (isset($_SESSION['admin_id'])) {
     $member = $memberStmt->get_result()->fetch_assoc();
     $memberStmt->close();
 
-if (!$member || $member['group_id'] === null) {
+    if (!$member || $member['group_id'] === null) {
 
-    $hasGroup = false;
-    $group_id = 0;
+        $hasGroup = false;
 
-} else {
+    } else {
 
-    $group_id = (int) $member['group_id'];
+        $group_id = (int) $member['group_id'];
 
-}
+    }
 
 } else {
 
@@ -45,50 +65,34 @@ if (!$member || $member['group_id'] === null) {
     exit;
 }
 
-// INITIALIZE VARIABLES
-
-$cycle = null;
-$slots = [];
-$contributions = [];
-$selectedSlot = null;
-
-$paidCount = 0;
-$pendingCount = 0;
-$notPaidCount = 0;
-$rejectedCount = 0;
-$totalMembers = 0;
-
-
-
-// GET LATEST CYCLE
-
+// GET LATEST ACTIVE CYCLE
 
 if ($hasGroup) {
 
-$cycleStmt = $conn->prepare("
-    SELECT *
-    FROM cycles
-    WHERE group_id = ?
-      AND archived_at IS NULL
-    ORDER BY id DESC
-    LIMIT 1
-");
+    $cycleStmt = $conn->prepare("
+        SELECT *
+        FROM cycles
+        WHERE group_id = ?
+        AND archived_at IS NULL
+        ORDER BY id DESC
+        LIMIT 1
+    ");
 
     $cycleStmt->bind_param("i", $group_id);
     $cycleStmt->execute();
 
     $cycle = $cycleStmt->get_result()->fetch_assoc();
-    $cycleStmt->close();
 
+    $cycleStmt->close();
 }
 
-// CHECK MEMBER ACCESS TO CYCLE
+// CHECK MEMBER ACCESS
 
 if ($cycle) {
 
     $cycle_id = (int) $cycle['id'];
 
-    if ($account_type === "member") {
+    if ($account_type === 'member') {
 
         $accessStmt = $conn->prepare("
             SELECT id
@@ -141,7 +145,7 @@ if ($cycle) {
 
         $slotStmt->close();
 
-        // SELECT REQUESTED SLOT
+        // SELECT SLOT
 
         if (!empty($slots)) {
 
@@ -156,12 +160,12 @@ if ($cycle) {
                     $requestedSlot &&
                     (int) $slot['id'] === (int) $requestedSlot
                 ) {
+
                     $selectedSlot = $slot;
                     break;
+
                 }
             }
-
-            // FALL BACK TO FIRST SLOT IF INVALID
 
             if (!$selectedSlot) {
                 $selectedSlot = $slots[0];
@@ -169,7 +173,7 @@ if ($cycle) {
 
             $slot_id = (int) $selectedSlot['id'];
 
-            // GET CONTRIBUTIONS FOR SELECTED SLOT
+            // GET CONTRIBUTIONS AND LATEST PAYMENT
 
             $contributionStmt = $conn->prepare("
                 SELECT
@@ -182,7 +186,7 @@ if ($cycle) {
                     m.fullname AS member_name,
 
                     p.id AS payment_id,
-                    p.payment_method,
+                    p.payment_method AS payment_method,
                     p.payment_date,
                     p.status AS payment_status
 
@@ -241,6 +245,7 @@ if ($cycle) {
 
                     $row['display_status'] = 'Not Paid';
                     $notPaidCount++;
+
                 }
 
                 $contributions[] = $row;
@@ -253,12 +258,16 @@ if ($cycle) {
     }
 }
 
+// HTML ESCAPE FUNCTION
+
 function e($value) {
+
     return htmlspecialchars(
         (string) $value,
         ENT_QUOTES,
         'UTF-8'
     );
+
 }
 
 ?>
@@ -279,17 +288,23 @@ function e($value) {
     <title>Contribution Monitoring</title>
 
     <style>
+
         @media (min-width: 426px) and (max-width: 768px) {
+
             .content {
                 padding-left: 30px;
             }
+
         }
 
         @media (min-width: 769px) and (max-width: 2560px) {
+
             .content {
                 padding-left: 260px;
             }
+
         }
+
     </style>
 
 </head>
@@ -323,7 +338,33 @@ function e($value) {
 
             <div class="container">
 
-<?php if (!$hasGroup): ?>
+                <?php if (!$hasGroup): ?>
+
+                    <div class="empty-state">
+
+                        <div class="access-icon">
+                            <span>👥</span>
+                        </div>
+
+                        <h2>No Group Joined</h2>
+
+                        <p>
+                            You haven't joined any paluwagan group yet.
+                            Join a group to access contribution monitoring.
+                        </p>
+
+                        <br>
+
+                        <a
+                            href="../dashboard_mem.php"
+                            class="back-button"
+                        >
+                            Back to Dashboard
+                        </a>
+
+                    </div>
+
+<?php elseif ($accessDenied): ?>
 
     <div class="empty-state">
 
@@ -331,12 +372,14 @@ function e($value) {
             <span>👥</span>
         </div>
 
-        <h2>No Group Joined</h2>
+        <h2>Not Part of This Cycle</h2>
 
         <p>
-            You haven't joined any paluwagan group yet.
-            Join a group to access contribution monitoring.
+            You are not currently part of this contribution cycle.
+            Only members included in the cycle can view its contribution monitoring.
         </p>
+
+        <br>
 
         <a
             href="../dashboard_mem.php"
@@ -346,18 +389,18 @@ function e($value) {
         </a>
 
     </div>
-
-<?php elseif ($accessDenied): ?>
                 <?php else: ?>
 
                     <div class="page-header">
 
                         <div>
+
                             <h1>Contribution Monitoring</h1>
 
                             <p>
                                 Monitor the contribution status of your group members.
                             </p>
+
                         </div>
 
                     </div>
@@ -469,23 +512,35 @@ function e($value) {
                         <div class="summary-grid">
 
                             <div class="summary-card paid">
+
                                 <span>Paid</span>
+
                                 <h2><?= $paidCount ?></h2>
+
                             </div>
 
                             <div class="summary-card pending">
+
                                 <span>Pending</span>
+
                                 <h2><?= $pendingCount ?></h2>
+
                             </div>
 
                             <div class="summary-card unpaid">
+
                                 <span>Not Paid</span>
+
                                 <h2><?= $notPaidCount ?></h2>
+
                             </div>
 
                             <div class="summary-card rejected">
+
                                 <span>Rejected</span>
+
                                 <h2><?= $rejectedCount ?></h2>
+
                             </div>
 
                         </div>
@@ -507,6 +562,7 @@ function e($value) {
                                 <table>
 
                                     <thead>
+
                                         <tr>
                                             <th>#</th>
                                             <th>Member Name</th>
@@ -515,6 +571,7 @@ function e($value) {
                                             <th>Payment Date</th>
                                             <th>Status</th>
                                         </tr>
+
                                     </thead>
 
                                     <tbody>
@@ -522,9 +579,11 @@ function e($value) {
                                         <?php if (empty($contributions)): ?>
 
                                             <tr>
+
                                                 <td colspan="6" class="empty-row">
                                                     No contribution records found.
                                                 </td>
+
                                             </tr>
 
                                         <?php else: ?>
@@ -534,6 +593,7 @@ function e($value) {
                                             ): ?>
 
                                                 <?php
+
                                                     $statusClass = strtolower(
                                                         str_replace(
                                                             ' ',
@@ -541,6 +601,7 @@ function e($value) {
                                                             $contribution['display_status']
                                                         )
                                                     );
+
                                                 ?>
 
                                                 <tr>
@@ -561,18 +622,22 @@ function e($value) {
                                                     </td>
 
                                                     <td>
-                                                        <?= $contribution['payment_method']
+
+                                                        <?= !empty($contribution['payment_method'])
                                                             ? e(ucfirst($contribution['payment_method']))
                                                             : '—' ?>
+
                                                     </td>
 
                                                     <td>
-                                                        <?= $contribution['payment_date']
+
+                                                        <?= !empty($contribution['payment_date'])
                                                             ? e(date(
                                                                 "M d, Y h:i A",
                                                                 strtotime($contribution['payment_date'])
                                                             ))
                                                             : '—' ?>
+
                                                     </td>
 
                                                     <td>

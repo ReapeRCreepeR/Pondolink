@@ -1,6 +1,6 @@
     <nav class="navbar">
          <div class="navbar-left">
-                <div class="logo">PondoLink</div>
+                <div class="logo" >PondoLink</div>
             </div>
 
             <!--<button class="nav-btn">🔔</button>-->
@@ -9,7 +9,10 @@
 
                 <div class="navbar-right"><!--FOR PC-->
                     <div class="nameDate">
+                        <?php echo "<span>My ID: " . htmlspecialchars($_SESSION['admin_id']) . "</span>"; ?>
+<p>|</p>
                         <p>Date: <span class="date" id="currentDate1"></span></p>
+<p>|</p>
 
                         <div class="desktop-info">
                             <?php

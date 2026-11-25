@@ -194,33 +194,35 @@ try {
 
     // INSERT CYCLE
 
-    $stmt = $conn->prepare(
-        "INSERT INTO cycles
-        (
-            name,
-            contribution_amount,
-            frequency,
-            start_date,
-            group_id,
-            total_payout,
-            status
-        )
-        VALUES (?, ?, ?, ?, ?, ?, 'pending')"
-    );
+$stmt = $conn->prepare(
+    "INSERT INTO cycles
+    (
+        name,
+        contribution_amount,
+        frequency,
+        custom_days,
+        start_date,
+        group_id,
+        total_payout,
+        status
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')"
+);
 
     if (!$stmt) {
         throw new Exception("Cycle prepare failed: " . $conn->error);
     }
 
-    $stmt->bind_param(
-        "sdssid",
-        $cycle_name,
-        $deposit,
-        $schedule_type,
-        $cycle_start,
-        $group_id,
-        $total_payout
-    );
+$stmt->bind_param(
+    "sdsisid",
+    $cycle_name,
+    $deposit,
+    $schedule_type,
+    $custom_days,
+    $cycle_start,
+    $group_id,
+    $total_payout
+);
 
     if (!$stmt->execute()) {
         throw new Exception("Failed to create cycle: " . $stmt->error);
@@ -230,6 +232,37 @@ try {
 
     $stmt->close();
 
+    // REGISTER ALL CYCLE PARTICIPANTS
+
+$participationStmt = $conn->prepare(
+    "INSERT INTO cycle_member_participation
+    (cycle_id, member_id, status)
+    VALUES (?, ?, 'active')"
+);
+
+if (!$participationStmt) {
+    throw new Exception(
+        "Participation prepare failed: " . $conn->error
+    );
+}
+
+foreach ($member_ids as $member_id) {
+
+    $participationStmt->bind_param(
+        "ii",
+        $cycle_id,
+        $member_id
+    );
+
+    if (!$participationStmt->execute()) {
+        throw new Exception(
+            "Failed to register participant: " .
+            $participationStmt->error
+        );
+    }
+}
+
+$participationStmt->close();
 
     // PREPARE SLOT INSERT
 

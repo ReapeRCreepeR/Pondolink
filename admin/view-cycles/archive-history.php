@@ -98,7 +98,7 @@ function formatArchiveDate($date, $frequency, $long = false)
                             <p>Review your organization's previously completed cycles.</p>
                         </div>
 
-
+        
                     </div>
 
                     <?php if ($cyclesResult->num_rows > 0): ?>

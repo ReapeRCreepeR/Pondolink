@@ -1,3 +1,4 @@
+
 <?php
 
 date_default_timezone_set('Asia/Manila');
@@ -14,8 +15,10 @@ CHECK ADMIN LOGIN
 */
 
 if (!isset($_SESSION['admin_id'])) {
+
     header("Location: ../../admin_login.php");
     exit;
+
 }
 
 $group_id = (int) $_SESSION['admin_id'];
@@ -30,7 +33,6 @@ GET CYCLE ID
 $cycle_id = isset($_GET['id'])
     ? (int) $_GET['id']
     : 0;
-
 
 if ($cycle_id <= 0) {
     die("Invalid cycle ID.");
@@ -49,6 +51,7 @@ $stmt = $conn->prepare("
         name,
         contribution_amount,
         frequency,
+        custom_days,
         start_date,
         total_payout,
         status
@@ -56,6 +59,10 @@ $stmt = $conn->prepare("
     WHERE id = ?
     AND group_id = ?
 ");
+
+if (!$stmt) {
+    die("Failed to retrieve cycle: " . $conn->error);
+}
 
 $stmt->bind_param(
     "ii",
@@ -79,18 +86,57 @@ CHECK IF CYCLE EXISTS
 */
 
 if (!$cycle) {
-    die("Cycle not found or you do not have permission to edit it.");
+
+    die(
+        "Cycle not found or you do not have permission to edit it."
+    );
+
 }
 
 
 /*
 =====================================
-CHECK IF CYCLE HAS STARTED
+CHECK IF ANY PAYMENT WAS SUBMITTED
 =====================================
 */
 
-$cycleStarted =
-    strtotime($cycle['start_date']) <= time();
+$paymentCheck = $conn->prepare("
+    SELECT p.id
+    FROM payment p
+
+    INNER JOIN contribution c
+        ON p.contribution_id = c.id
+
+    WHERE c.cycle_id = ?
+
+    LIMIT 1
+");
+
+if (!$paymentCheck) {
+    die("Payment check failed: " . $conn->error);
+}
+
+$paymentCheck->bind_param(
+    "i",
+    $cycle_id
+);
+
+$paymentCheck->execute();
+
+$paymentResult = $paymentCheck->get_result();
+
+$hasPayments = $paymentResult->num_rows > 0;
+
+$paymentCheck->close();
+
+
+/*
+=====================================
+CYCLE EDITING STATUS
+=====================================
+*/
+
+$cycleLocked = $hasPayments;
 
 
 /*
@@ -106,6 +152,7 @@ $slotStmt = $conn->prepare("
         cs.member_id,
         cs.scheduled_date,
         ml.fullname
+
     FROM cycle_slots cs
 
     INNER JOIN member_log ml
@@ -116,6 +163,10 @@ $slotStmt = $conn->prepare("
     ORDER BY cs.slot_number ASC
 ");
 
+if (!$slotStmt) {
+    die("Failed to retrieve cycle slots: " . $conn->error);
+}
+
 $slotStmt->bind_param(
     "i",
     $cycle_id
@@ -123,8 +174,7 @@ $slotStmt->bind_param(
 
 $slotStmt->execute();
 
-$slotsResult =
-    $slotStmt->get_result();
+$slotsResult = $slotStmt->get_result();
 
 ?>
 
@@ -204,6 +254,8 @@ $slotsResult =
                 <div class="group-box group-pending">
 
 
+                    <!-- PAGE TITLE -->
+
                     <div class="page-title">
 
                         <h1>Edit Cycle</h1>
@@ -215,15 +267,18 @@ $slotsResult =
                     </div>
 
 
-                    <?php if ($cycleStarted): ?>
+                    <!-- CYCLE STATUS -->
+
+                    <?php if ($cycleLocked): ?>
 
                         <div class="cycle-locked-message">
 
-                            <strong>Cycle Started</strong>
+                            <strong>Cycle Locked</strong>
 
                             <p>
-                                This cycle has already started.
-                                Only the cycle name can be edited.
+                                This cycle can no longer be edited
+                                because a member has already submitted
+                                a payment.
                             </p>
 
                         </div>
@@ -232,11 +287,11 @@ $slotsResult =
 
                         <div class="cycle-editable-message">
 
-                            <strong>Cycle Not Started</strong>
+                            <strong>Cycle Editable</strong>
 
                             <p>
-                                Cycle settings can still be edited
-                                before the cycle starts.
+                                You can modify this cycle until a member
+                                submits their first payment.
                             </p>
 
                         </div>
@@ -271,7 +326,13 @@ $slotsResult =
                                 type="text"
                                 id="cycle_name"
                                 name="cycle_name"
-                                value="<?= htmlspecialchars($cycle['name']) ?>"
+                                value="<?= htmlspecialchars(
+                                    $cycle['name'],
+                                    ENT_QUOTES,
+                                    'UTF-8'
+                                ) ?>"
+                                required
+                                <?= $cycleLocked ? 'readonly' : '' ?>
                             >
 
                         </div>
@@ -293,19 +354,9 @@ $slotsResult =
                                 max="5000"
                                 step="1"
                                 value="<?= (int) $cycle['contribution_amount'] ?>"
-                                <?= $cycleStarted ? 'readonly' : '' ?>
+                                required
+                                <?= $cycleLocked ? 'readonly' : '' ?>
                             >
-
-                            <?php if ($cycleStarted): ?>
-
-                                <small class="locked-message">
-
-                                    This field is locked because
-                                    the cycle has already started.
-
-                                </small>
-
-                            <?php endif; ?>
 
                         </div>
 
@@ -321,7 +372,7 @@ $slotsResult =
                             <select
                                 id="schedule_type"
                                 name="schedule_type"
-                                <?= $cycleStarted ? 'disabled' : '' ?>
+                                <?= $cycleLocked ? 'disabled' : '' ?>
                             >
 
                                 <option
@@ -365,17 +416,36 @@ $slotsResult =
 
                             </select>
 
+                        </div>
 
-                            <?php if ($cycleStarted): ?>
 
-                                <small class="locked-message">
+                        <!-- CUSTOM DAYS -->
 
-                                    Schedule type is locked because
-                                    the cycle has already started.
+                        <div
+                            class="form-group"
+                            id="customDaysBox"
+                            style="<?= $cycle['frequency'] === 'custom'
+                                ? 'display:block;'
+                                : 'display:none;' ?>"
+                        >
 
-                                </small>
+                            <label for="custom_days">
+                                Custom Interval (Days)
+                            </label>
 
-                            <?php endif; ?>
+                            <input
+                                type="number"
+                                id="custom_days"
+                                name="custom_days"
+                                min="7"
+                                max="30"
+                                value="<?= (int) ($cycle['custom_days'] ?? 7) ?>"
+                                <?= $cycleLocked ? 'disabled' : '' ?>
+                            >
+
+                            <small>
+                                Choose an interval between 7 and 30 days.
+                            </small>
 
                         </div>
 
@@ -391,21 +461,23 @@ $slotsResult =
                             <input
                                 type="text"
                                 class="readonly-box"
-                                value="<?= htmlspecialchars($cycle['start_date']) ?>"
+                                value="<?= htmlspecialchars(
+                                    $cycle['start_date'],
+                                    ENT_QUOTES,
+                                    'UTF-8'
+                                ) ?>"
                                 readonly
                             >
 
                             <small class="locked-message">
-
                                 Cycle start date cannot be changed
                                 from this page.
-
                             </small>
 
                         </div>
 
 
-                        <!-- CURRENT SLOTS -->
+                        <!-- CURRENT PAYOUT SCHEDULE -->
 
                         <div class="schedule-section">
 
@@ -420,17 +492,11 @@ $slotsResult =
 
                                     <tr>
 
-                                        <th>
-                                            Slot
-                                        </th>
+                                        <th>Slot</th>
 
-                                        <th>
-                                            Member
-                                        </th>
+                                        <th>Member</th>
 
-                                        <th>
-                                            Payout Date
-                                        </th>
+                                        <th>Payout Date</th>
 
                                     </tr>
 
@@ -440,49 +506,41 @@ $slotsResult =
                                 <tbody>
 
                                 <?php while (
-                                    $slot =
-                                    $slotsResult->fetch_assoc()
+                                    $slot = $slotsResult->fetch_assoc()
                                 ): ?>
 
                                     <tr>
 
                                         <td>
-
                                             <?= (int) $slot['slot_number'] ?>
-
                                         </td>
 
 
                                         <td>
-
                                             <?= htmlspecialchars(
-                                                $slot['fullname']
+                                                $slot['fullname'],
+                                                ENT_QUOTES,
+                                                'UTF-8'
                                             ) ?>
-
                                         </td>
 
 
                                         <td>
 
                                             <?php if (
-                                                $cycle['frequency']
-                                                === '5_minutes'
+                                                $cycle['frequency'] === '5_minutes'
                                             ): ?>
 
                                                 <?= date(
                                                     "M j, Y g:i A",
-                                                    strtotime(
-                                                        $slot['scheduled_date']
-                                                    )
+                                                    strtotime($slot['scheduled_date'])
                                                 ) ?>
 
                                             <?php else: ?>
 
                                                 <?= date(
                                                     "M j, Y",
-                                                    strtotime(
-                                                        $slot['scheduled_date']
-                                                    )
+                                                    strtotime($slot['scheduled_date'])
                                                 ) ?>
 
                                             <?php endif; ?>
@@ -511,12 +569,17 @@ $slotsResult =
                                 Cancel
                             </a>
 
-                            <button
-                                type="submit"
-                                class="save-btn"
-                            >
-                                Save Changes
-                            </button>
+
+                            <?php if (!$cycleLocked): ?>
+
+                                <button
+                                    type="submit"
+                                    class="save-btn"
+                                >
+                                    Save Changes
+                                </button>
+
+                            <?php endif; ?>
 
                         </div>
 
@@ -533,6 +596,30 @@ $slotsResult =
 
 </div>
 
+
+<!-- CUSTOM DAYS JAVASCRIPT -->
+
+<script>
+
+const scheduleType = document.getElementById("schedule_type");
+
+const customDaysBox = document.getElementById("customDaysBox");
+
+scheduleType.addEventListener("change", function () {
+
+    if (this.value === "custom") {
+
+        customDaysBox.style.display = "block";
+
+    } else {
+
+        customDaysBox.style.display = "none";
+
+    }
+
+});
+
+</script>
 
 </body>
 

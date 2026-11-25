@@ -249,10 +249,9 @@ unset($_SESSION['login_error']);
             </button>
 
         </form>
-
-        <div class="forgot-password">
-            <a href="#">Forgot Password?</a>
-        </div>
+<div class="forgot-password">
+    <a href="forgot/forgot-password.php">Forgot Password?</a>
+</div>
 
         <div class="security-note">
             Authorized personnel only.

@@ -1,35 +1,136 @@
 
 <?php
-session_start();
-if (empty($_SESSION['logout_csrf_token'])) {
-    $_SESSION['logout_csrf_token'] = bin2hex(random_bytes(32));
+
+if (session_status() === PHP_SESSION_NONE) {
 }
+
 require_once '../../paluwagan.php';
+require_once '../../vendor/autoload.php';
 
 use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\Exception;
-
-require_once '../../vendor/autoload.php';
 
 $super_admin_name = $_SESSION['super_admin_name'] ?? 'Super Admin';
 
 /*
 |--------------------------------------------------------------------------
-| SUPER ADMIN SECURITY CHECK
+| SECURITY CHECK
 |--------------------------------------------------------------------------
 */
-if (!isset($_SESSION['super_admin_logged_in']) || $_SESSION['super_admin_logged_in'] !== true) {
+
+if (
+    !isset($_SESSION['super_admin_logged_in']) ||
+    $_SESSION['super_admin_logged_in'] !== true
+) {
     header("Location: ../superadmin_login.php");
     exit();
 }
 
+/*
+|--------------------------------------------------------------------------
+| DATABASE CONNECTION
+|--------------------------------------------------------------------------
+*/
+
 $conn = new mysqli("localhost", "root", "", "paluwagan");
 
 if ($conn->connect_error) {
-    die("Database connection failed: " . $conn->connect_error);
+    error_log("Database connection failed: " . $conn->connect_error);
+    die("Database connection failed. Please try again later.");
 }
 
 $conn->set_charset("utf8mb4");
+
+/*
+|--------------------------------------------------------------------------
+| CSRF TOKEN
+|--------------------------------------------------------------------------
+*/
+
+if (empty($_SESSION['verification_csrf_token'])) {
+    $_SESSION['verification_csrf_token'] = bin2hex(random_bytes(32));
+}
+
+if (empty($_SESSION['logout_csrf_token'])) {
+    $_SESSION['logout_csrf_token'] = bin2hex(random_bytes(32));
+}
+
+$csrfToken = $_SESSION['verification_csrf_token'];
+$logoutToken = $_SESSION['logout_csrf_token'];
+
+/*
+|--------------------------------------------------------------------------
+| BASE URL
+|--------------------------------------------------------------------------
+*/
+
+$baseUrl = rtrim(
+    getenv('PONDOLINK_BASE_URL') ?: 'http://localhost/OnlinePaluwaganSystem',
+    '/'
+);
+
+$homeLink = htmlspecialchars(
+    $baseUrl . '/homepage.php',
+    ENT_QUOTES,
+    'UTF-8'
+);
+
+/*
+|--------------------------------------------------------------------------
+| HELPER FUNCTIONS
+|--------------------------------------------------------------------------
+*/
+
+$escape = static function ($value) {
+    return htmlspecialchars(
+        (string) $value,
+        ENT_QUOTES,
+        'UTF-8'
+    );
+};
+
+/*
+|--------------------------------------------------------------------------
+| EMAIL CONFIGURATION
+|--------------------------------------------------------------------------
+*/
+
+$createMailer = static function () {
+
+    $smtpUsername = getenv('PONDOLINK_BREVO_USER');
+    $smtpPassword = getenv('PONDOLINK_BREVO_KEY');
+
+    if (!$smtpUsername || !$smtpPassword) {
+        throw new RuntimeException(
+            "Email configuration is missing."
+        );
+    }
+
+    $mail = new PHPMailer(true);
+
+    $mail->isSMTP();
+    $mail->Host = 'smtp-relay.brevo.com';
+    $mail->SMTPAuth = true;
+    $mail->Username = $smtpUsername;
+    $mail->Password = $smtpPassword;
+    $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+    $mail->Port = 587;
+
+    $mail->setFrom(
+        'pondolink0101@gmail.com',
+        'PondoLink'
+    );
+
+    $mail->isHTML(true);
+    $mail->CharSet = 'UTF-8';
+
+    return $mail;
+};
+
+/*
+|--------------------------------------------------------------------------
+| MESSAGE
+|--------------------------------------------------------------------------
+*/
 
 $message = "";
 $message_type = "";
@@ -39,422 +140,501 @@ $message_type = "";
 | APPROVE / REJECT APPLICATION
 |--------------------------------------------------------------------------
 */
+
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
-    $verification_id = intval($_POST['verification_id'] ?? 0);
-    $action = $_POST['action'] ?? '';
+    $submittedToken = $_POST['csrf_token'] ?? '';
 
-    $reviewed_by = intval($_SESSION['super_admin_id'] ?? 0);
+    if (
+        !is_string($submittedToken) ||
+        !hash_equals($csrfToken, $submittedToken)
+    ) {
 
-    if ($verification_id <= 0) {
-        $message = "Invalid verification request.";
-        $message_type = "error";
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | APPROVE
-    |--------------------------------------------------------------------------
-    */
-    elseif ($action === "approve") {
-
-        $conn->begin_transaction();
-
-        try {
-
-            // Get the pending application
-            $stmt = $conn->prepare("
-                SELECT *
-                FROM admin_verifications
-                WHERE id = ?
-                AND verification_status = 'pending'
-                FOR UPDATE
-            ");
-
-            $stmt->bind_param("i", $verification_id);
-            $stmt->execute();
-
-            $result = $stmt->get_result();
-            $application = $result->fetch_assoc();
-
-            $stmt->close();
-
-            if (!$application) {
-                throw new Exception("Application not found or already reviewed.");
-            }
-
-            /*
-            |--------------------------------------------------------------------------
-            | INSERT APPROVED ORGANIZER INTO admin_log
-            |--------------------------------------------------------------------------
-            */
-
-            $stmt = $conn->prepare("
-                INSERT INTO admin_log (
-                    org_name,
-                    org_type,
-                    date_est,
-                    adm_fname,
-                    adm_bday,
-                    adm_role,
-                    adm_email,
-                    adm_num,
-                    adm_alt,
-                    adm_country,
-                    adm_province,
-                    adm_city,
-                    adm_brgy,
-                    adm_usern,
-                    adm_pass
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ");
-
-            $stmt->bind_param(
-                "sssssssssssssss",
-                $application['org_name'],
-                $application['org_type'],
-                $application['date_est'],
-                $application['adm_fname'],
-                $application['adm_bday'],
-                $application['adm_role'],
-                $application['adm_email'],
-                $application['adm_num'],
-                $application['adm_alt'],
-                $application['adm_country'],
-                $application['adm_province'],
-                $application['adm_city'],
-                $application['adm_brgy'],
-                $application['adm_usern'],
-                $application['adm_pass']
-            );
-
-            if (!$stmt->execute()) {
-                throw new Exception("Failed to create organizer account.");
-            }
-
-            // MySQL automatically generates the admin ID
-            $new_admin_id = $conn->insert_id;
-
-            $stmt->close();
-
-            /*
-            |--------------------------------------------------------------------------
-            | UPDATE VERIFICATION RECORD
-            |--------------------------------------------------------------------------
-            */
-
-            $stmt = $conn->prepare("
-                UPDATE admin_verifications
-                SET
-                    admin_id = ?,
-                    verification_status = 'approved',
-                    reviewed_at = NOW(),
-                    reviewed_by = ?
-                WHERE id = ?
-            ");
-
-            $stmt->bind_param(
-                "iii",
-                $new_admin_id,
-                $reviewed_by,
-                $verification_id
-            );
-
-            if (!$stmt->execute()) {
-                throw new Exception("Failed to update verification record.");
-            }
-
-            $stmt->close();
-
-            
-$conn->commit();
-
-/*
-|--------------------------------------------------------------------------
-| SEND APPROVAL EMAIL THROUGH BREVO
-|--------------------------------------------------------------------------
-*/
-
-$emailSent = false;
-
-try {
-
-    $mail = new PHPMailer(true);
-
-    $mail->isSMTP();
-    $mail->Host       = 'smtp-relay.brevo.com';
-    $mail->SMTPAuth   = true;
-                    $mail->Username   = 'b8d659001@smtp-brevo.com';
-                        $mail->Password   = 'xsmtpsib-37195a9b8b0f79632ca3febc269a18842871eada36fa810139ba8003e18b89a3-Hoiw3EUqo4cgjmHM';
-
-    $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-    $mail->Port       = 587;
-
-    $mail->setFrom(
-        'pondolink0101@gmail.com',
-        'PondoLink'
-    );
-
-    $mail->addAddress(
-        $application['adm_email'],
-        $application['adm_fname']
-    );
-
-    $mail->isHTML(true);
-
-    $mail->Subject = 'Congratulations! Your PondoLink Organizer Application Has Been Approved';
-
-    $adminName = htmlspecialchars(
-        $application['adm_fname'],
-        ENT_QUOTES,
-        'UTF-8'
-    );
-
-    $organizationName = htmlspecialchars(
-        $application['org_name'],
-        ENT_QUOTES,
-        'UTF-8'
-    );
-
-    $mail->Body = "
-        <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 25px; border: 1px solid #ddd; border-radius: 10px;'>
-
-            <h2 style='color: #174c35;'>
-                Congratulations, Your Application Has Been Approved!
-            </h2>
-
-            <p>Hello <strong>{$adminName}</strong>,</p>
-
-            <p>
-                We are pleased to inform you that your organizer
-                application for <strong>{$organizationName}</strong>
-                has been successfully approved.
-            </p>
-
-            <div style='background: #d4edda; padding: 15px; border-radius: 8px; color: #155724;'>
-                <strong>Application Status: APPROVED</strong>
-            </div>
-
-            <p>
-                Your PondoLink organizer account is now active.
-                You may now log in using the username and password
-                you provided during registration.
-            </p>
-
-            <p>
-                Thank you for choosing PondoLink!
-            </p>
-
-            <p>
-                Best regards,<br>
-                <strong>PondoLink Team</strong>
-            </p>
-
-        </div>
-    ";
-
-    $mail->AltBody =
-        "Hello {$application['adm_fname']},\n\n" .
-        "Congratulations! Your organizer application for " .
-        "{$application['org_name']} has been approved.\n\n" .
-        "Your PondoLink organizer account is now active.\n" .
-        "You may now log in using your registered username and password.\n\n" .
-        "PondoLink Team";
-
-    $mail->send();
-
-    $emailSent = true;
-
-} catch (Throwable $mailError) {
-
-    error_log(
-        'PondoLink approval email failed: ' .
-        $mailError->getMessage()
-    );
-}
-
-if ($emailSent) {
-
-    $message = "Organizer approved successfully! Admin ID: " .
-               $new_admin_id .
-               ". Acceptance email sent.";
-
-} else {
-
-    $message = "Organizer approved successfully! Admin ID: " .
-               $new_admin_id .
-               ". However, the acceptance email could not be sent.";
-
-}
-
-$message_type = "success";
-
-
-        } catch (Throwable $e) {
-
-            $conn->rollback();
-
-            $message = "Approval failed: " . $e->getMessage();
-            $message_type = "error";
-        }
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | REJECT
-    |--------------------------------------------------------------------------
-    */
-elseif ($action === "reject") {
-
-    $rejection_reason = trim($_POST['rejection_reason'] ?? '');
-
-    if ($rejection_reason === '') {
-
-        $message = "Please provide a rejection reason.";
+        $message = "Invalid or expired request. Please refresh the page.";
         $message_type = "error";
 
     } else {
 
-        // Get organizer information first
-        $stmt = $conn->prepare("
-            SELECT adm_email, adm_fname, org_name
-            FROM admin_verifications
-            WHERE id = ?
-            AND verification_status = 'pending'
-        ");
+        $verification_id = filter_var(
+            $_POST['verification_id'] ?? 0,
+            FILTER_VALIDATE_INT
+        );
 
-        $stmt->bind_param("i", $verification_id);
-        $stmt->execute();
+        $action = $_POST['action'] ?? '';
 
-        $result = $stmt->get_result();
-        $application = $result->fetch_assoc();
+        $reviewed_by = (int) ($_SESSION['super_admin_id'] ?? 0);
 
-        $stmt->close();
+        if (!$verification_id || $verification_id <= 0) {
 
-        if (!$application) {
-
-            $message = "Application not found or already reviewed.";
+            $message = "Invalid verification request.";
             $message_type = "error";
 
-        } else {
+        } elseif ($reviewed_by <= 0) {
 
-            $application_email = $application['adm_email'];
-            $application_name = $application['adm_fname'];
-            $organization_name = $application['org_name'];
+            $message = "Unable to identify the reviewing administrator.";
+            $message_type = "error";
 
-            // Update application as rejected
-            $stmt = $conn->prepare("
-                UPDATE admin_verifications
-                SET
-                    verification_status = 'rejected',
-                    reviewed_at = NOW(),
-                    reviewed_by = ?,
-                    rejection_reason = ?
-                WHERE id = ?
-                AND verification_status = 'pending'
-            ");
+        } elseif ($action === "approve") {
 
-            $stmt->bind_param(
-                "isi",
-                $reviewed_by,
-                $rejection_reason,
-                $verification_id
-            );
+            /*
+            |--------------------------------------------------------------------------
+            | APPROVE APPLICATION
+            |--------------------------------------------------------------------------
+            */
 
-            if ($stmt->execute() && $stmt->affected_rows > 0) {
+            $transactionStarted = false;
+
+            try {
+
+                $conn->begin_transaction();
+                $transactionStarted = true;
+
+                // Retrieve the pending application and lock its record.
+                $stmt = $conn->prepare("
+                    SELECT *
+                    FROM admin_verifications
+                    WHERE id = ?
+                    AND verification_status = 'pending'
+                    FOR UPDATE
+                ");
+
+                $stmt->bind_param("i", $verification_id);
+                $stmt->execute();
+
+                $result = $stmt->get_result();
+                $application = $result->fetch_assoc();
 
                 $stmt->close();
 
-                // Send rejection email
-                $mail = new PHPMailer(true);
+                if (!$application) {
+                    throw new RuntimeException(
+                        "Application not found or already reviewed."
+                    );
+                }
+
+                /*
+                |--------------------------------------------------------------------------
+                | CREATE ORGANIZER ACCOUNT
+                |--------------------------------------------------------------------------
+                */
+
+                $stmt = $conn->prepare("
+                    INSERT INTO admin_log (
+                        org_name,
+                        org_type,
+                        date_est,
+                        adm_fname,
+                        adm_bday,
+                        adm_role,
+                        adm_email,
+                        adm_num,
+                        adm_alt,
+                        adm_country,
+                        adm_province,
+                        adm_city,
+                        adm_brgy,
+                        adm_usern,
+                        adm_pass
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ");
+
+                $stmt->bind_param(
+                    "sssssssssssssss",
+                    $application['org_name'],
+                    $application['org_type'],
+                    $application['date_est'],
+                    $application['adm_fname'],
+                    $application['adm_bday'],
+                    $application['adm_role'],
+                    $application['adm_email'],
+                    $application['adm_num'],
+                    $application['adm_alt'],
+                    $application['adm_country'],
+                    $application['adm_province'],
+                    $application['adm_city'],
+                    $application['adm_brgy'],
+                    $application['adm_usern'],
+                    $application['adm_pass']
+                );
+
+                if (!$stmt->execute()) {
+                    throw new RuntimeException(
+                        "Failed to create organizer account."
+                    );
+                }
+
+                $new_admin_id = $conn->insert_id;
+
+                $stmt->close();
+
+                /*
+                |--------------------------------------------------------------------------
+                | UPDATE VERIFICATION RECORD
+                |--------------------------------------------------------------------------
+                */
+
+                $stmt = $conn->prepare("
+                    UPDATE admin_verifications
+                    SET
+                        admin_id = ?,
+                        verification_status = 'approved',
+                        reviewed_at = NOW(),
+                        reviewed_by = ?
+                    WHERE id = ?
+                    AND verification_status = 'pending'
+                ");
+
+                $stmt->bind_param(
+                    "iii",
+                    $new_admin_id,
+                    $reviewed_by,
+                    $verification_id
+                );
+
+                if (!$stmt->execute() || $stmt->affected_rows !== 1) {
+                    throw new RuntimeException(
+                        "Failed to update verification record."
+                    );
+                }
+
+                $stmt->close();
+
+                // Save the database changes first.
+                $conn->commit();
+                $transactionStarted = false;
+
+                /*
+                |--------------------------------------------------------------------------
+                | SEND APPROVAL EMAIL
+                |--------------------------------------------------------------------------
+                */
+
+                $emailSent = false;
 
                 try {
 
-                    $mail->isSMTP();
-                    $mail->Host       = 'smtp-relay.brevo.com';
-                    $mail->SMTPAuth   = true;
+                    $mail = $createMailer();
 
-                    // PUT YOUR BREVO LOGIN HERE
-                    $mail->Username   = 'b8d659001@smtp-brevo.com';
-
-                    // PUT YOUR BREVO SMTP KEY HERE
-                    $mail->Password   = 'xsmtpsib-37195a9b8b0f79632ca3febc269a18842871eada36fa810139ba8003e18b89a3-Hoiw3EUqo4cgjmHM';
-
-                    $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-                    $mail->Port       = 587;
-
-                    // Your verified PondoLink sender
-                    $mail->setFrom(
-                        'pondolink0101@gmail.com',
-                        'PondoLink'
-                    );
+                    $adminName = $escape($application['adm_fname']);
+                    $organizationName = $escape($application['org_name']);
 
                     $mail->addAddress(
-                        $application_email,
-                        $application_name
+                        $application['adm_email'],
+                        $application['adm_fname']
                     );
 
-                    $mail->isHTML(true);
-                    $mail->Subject = 'PondoLink Organizer Verification Update';
+                    $mail->Subject =
+                        'Congratulations! Your PondoLink Organizer Application Has Been Approved';
 
                     $mail->Body = "
-                        <h2>Organizer Verification Update</h2>
+                        <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 25px; border: 1px solid #ddd; border-radius: 10px;'>
 
-                        <p>Hello <strong>{$application_name}</strong>,</p>
+                            <h2 style='color: #174c35;'>
+                                Congratulations! Your Application Has Been Approved!
+                            </h2>
 
-                        <p>
-                            We regret to inform you that your organizer
-                            verification application for
-                            <strong>{$organization_name}</strong>
-                            has been rejected.
-                        </p>
+                            <p>Hello <strong>{$adminName}</strong>,</p>
 
-                        <p><strong>Reason for rejection:</strong></p>
+                            <p>
+                                We are pleased to inform you that your organizer
+                                application for <strong>{$organizationName}</strong>
+                                has been successfully approved.
+                            </p>
 
-                        <p>{$rejection_reason}</p>
+                            <div style='background: #d4edda; padding: 15px; border-radius: 8px; color: #155724;'>
+                                <strong>Application Status: APPROVED</strong>
+                            </div>
 
-                        <p>
-                            Please review the reason above and correct the
-                            necessary information before submitting your
-                            application again.
-                        </p>
+                            <p>
+                                Your PondoLink organizer account is now active.
+                                You may now log in using your registered username
+                                and password.
+                            </p>
 
-                        <p>
-                            Thank you,<br>
-                            <strong>PondoLink Team</strong>
-                        </p>
+                            
+
+                            <p>Thank you for choosing PondoLink!</p>
+
+                            <p>
+                                Best regards,<br>
+                                <strong>PondoLink Team</strong>
+                            </p>
+
+                        </div>
                     ";
 
                     $mail->AltBody =
-                        "Hello {$application_name},\n\n" .
-                        "Your organizer verification application for " .
-                        "{$organization_name} has been rejected.\n\n" .
-                        "Reason: {$rejection_reason}\n\n" .
-                        "Please correct the necessary information and submit again.\n\n" .
+                        "Hello {$application['adm_fname']},\n\n" .
+                        "Your organizer application for " .
+                        "{$application['org_name']} has been approved.\n\n" .
+                        "Your PondoLink organizer account is now active.\n\n" .
+                        "Visit PondoLink: {$baseUrl}/homepage.php\n\n" .
                         "PondoLink Team";
 
                     $mail->send();
 
-                    $message = "Organizer application rejected and email notification sent.";
-                    $message_type = "success";
+                    $emailSent = true;
 
-                    } catch (Exception $e) {
+                } catch (Throwable $mailError) {
 
-                        $message = "Application rejected, but the email could not be sent.";
-                        $message_type = "error";
-                    }
+                    error_log(
+                        "Approval email failed: " .
+                        $mailError->getMessage()
+                    );
+                }
+
+                if ($emailSent) {
+
+                    $message =
+                        "Organizer approved successfully! Admin ID: " .
+                        $new_admin_id .
+                        ". Approval email sent.";
+
+                } else {
+
+                    $message =
+                        "Organizer approved successfully! Admin ID: " .
+                        $new_admin_id .
+                        ". However, the approval email could not be sent.";
+
+                }
+
+                $message_type = "success";
+
+            } catch (Throwable $e) {
+
+                if ($transactionStarted) {
+                    $conn->rollback();
+                }
+
+                error_log(
+                    "Organizer approval failed: " .
+                    $e->getMessage()
+                );
+
+                $message =
+                    "Approval failed. Please check the application and try again.";
+
+                $message_type = "error";
+            }
+
+        } elseif ($action === "reject") {
+
+            /*
+            |--------------------------------------------------------------------------
+            | REJECT APPLICATION
+            |--------------------------------------------------------------------------
+            */
+
+            $rejection_reason = trim(
+                $_POST['rejection_reason'] ?? ''
+            );
+
+            if ($rejection_reason === '') {
+
+                $message = "Please provide a rejection reason.";
+                $message_type = "error";
+
+            } elseif (mb_strlen($rejection_reason) > 2000) {
+
+                $message = "The rejection reason is too long.";
+                $message_type = "error";
 
             } else {
 
-                $stmt->close();
+                try {
 
-                $message = "Application not found or already reviewed.";
-                $message_type = "error";
+                    // Retrieve the pending application.
+                    $stmt = $conn->prepare("
+                        SELECT adm_email, adm_fname, org_name
+                        FROM admin_verifications
+                        WHERE id = ?
+                        AND verification_status = 'pending'
+                    ");
+
+                    $stmt->bind_param("i", $verification_id);
+                    $stmt->execute();
+
+                    $result = $stmt->get_result();
+                    $application = $result->fetch_assoc();
+
+                    $stmt->close();
+
+                    if (!$application) {
+
+                        $message =
+                            "Application not found or already reviewed.";
+
+                        $message_type = "error";
+
+                    } else {
+
+                        /*
+                        |--------------------------------------------------------------------------
+                        | UPDATE APPLICATION STATUS
+                        |--------------------------------------------------------------------------
+                        */
+
+                        $stmt = $conn->prepare("
+                            UPDATE admin_verifications
+                            SET
+                                verification_status = 'rejected',
+                                reviewed_at = NOW(),
+                                reviewed_by = ?,
+                                rejection_reason = ?
+                            WHERE id = ?
+                            AND verification_status = 'pending'
+                        ");
+
+                        $stmt->bind_param(
+                            "isi",
+                            $reviewed_by,
+                            $rejection_reason,
+                            $verification_id
+                        );
+
+                        $stmt->execute();
+
+                        $rejectedSuccessfully =
+                            $stmt->affected_rows === 1;
+
+                        $stmt->close();
+
+                        if (!$rejectedSuccessfully) {
+
+                            $message =
+                                "Application not found or already reviewed.";
+
+                            $message_type = "error";
+
+                        } else {
+
+                            /*
+                            |--------------------------------------------------------------------------
+                            | SEND REJECTION EMAIL
+                            |--------------------------------------------------------------------------
+                            */
+
+                            try {
+
+                                $mail = $createMailer();
+
+                                $safeApplicationName = $escape(
+                                    $application['adm_fname']
+                                );
+
+                                $safeOrganizationName = $escape(
+                                    $application['org_name']
+                                );
+
+                                $safeRejectionReason = nl2br(
+                                    $escape($rejection_reason)
+                                );
+
+                                $mail->addAddress(
+                                    $application['adm_email'],
+                                    $application['adm_fname']
+                                );
+
+                                $mail->Subject =
+                                    'PondoLink Organizer Verification Update';
+
+                                $mail->Body = "
+                                    <div style='font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 25px; border: 1px solid #ddd; border-radius: 10px;'>
+
+                                        <h2 style='color: #dc3545;'>
+                                            Organizer Verification Update
+                                        </h2>
+
+                                        <p>
+                                            Hello <strong>{$safeApplicationName}</strong>,
+                                        </p>
+
+                                        <p>
+                                            We regret to inform you that your organizer
+                                            verification application for
+                                            <strong>{$safeOrganizationName}</strong>
+                                            has been rejected.
+                                        </p>
+
+                                        <div style='background: #f8d7da; padding: 18px; border-radius: 8px; margin: 20px 0;'>
+
+                                            <p style='color: #721c24; font-size: 18px; font-weight: bold; margin-top: 0;'>
+                                                Reason for Rejection:
+                                            </p>
+
+                                            <p style='color: #dc3545; font-size: 17px; font-weight: bold; line-height: 1.6; margin-bottom: 0;'>
+                                                {$safeRejectionReason}
+                                            </p>
+
+                                        </div>
+
+                                        <p>
+                                            Please review the reason above and correct
+                                            the necessary information before submitting
+                                            your application again.
+                                        </p>
+
+                                        <p>
+                                            Thank you,<br>
+                                            <strong>PondoLink Team</strong>
+                                        </p>
+
+                                    </div>
+                                ";
+
+                                $mail->AltBody =
+                                    "Hello {$application['adm_fname']},\n\n" .
+                                    "Your organizer verification application for " .
+                                    "{$application['org_name']} has been rejected.\n\n" .
+                                    "Reason for rejection:\n" .
+                                    "{$rejection_reason}\n\n" .
+                                    "Please correct the necessary information before submitting again.\n\n" .
+                                    "PondoLink Team";
+
+                                $mail->send();
+
+                                $message =
+                                    "Organizer application rejected and email notification sent.";
+
+                                $message_type = "success";
+
+                            } catch (Throwable $mailError) {
+
+                                error_log(
+                                    "Rejection email failed: " .
+                                    $mailError->getMessage()
+                                );
+
+                                $message =
+                                    "Application rejected successfully, but the email could not be sent.";
+
+                                $message_type = "error";
+                            }
+                        }
+                    }
+
+                } catch (Throwable $e) {
+
+                    error_log(
+                        "Organizer rejection failed: " .
+                        $e->getMessage()
+                    );
+
+                    $message =
+                        "Unable to reject the application. Please try again.";
+
+                    $message_type = "error";
+                }
             }
+
+        } else {
+
+            $message = "Invalid action.";
+            $message_type = "error";
         }
     }
-}
 }
 
 /*
@@ -490,6 +670,12 @@ $sql = "
 ";
 
 $result = $conn->query($sql);
+
+if (!$result) {
+    error_log("Pending applications query failed: " . $conn->error);
+    die("Unable to load pending applications. Please try again later.");
+}
+
 ?>
 
 <!DOCTYPE html>
@@ -498,25 +684,23 @@ $result = $conn->query($sql);
 <head>
 
     <meta charset="UTF-8">
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <link rel="stylesheet" href="../dashboard_super.css">
 
-    <script src="../function.js"></script>
+    <title>Super Admin Dashboard | PondoLink</title>
 
-    <title>Super Admin Dashboard | Online Paluwagan</title>
+    <style>
 
-</head>
-   <style>
         .container {
             max-width: 1200px;
             margin: 40px auto;
             padding: 20px;
         }
+
         .card {
-            overflow: scroll; 
-            height: 420px;
+            overflow-y: auto;
+            height: 550px;
         }
 
         h1 {
@@ -594,6 +778,7 @@ $result = $conn->query($sql);
             background: #f8f9fa;
             padding: 12px;
             border-radius: 7px;
+            overflow-wrap: anywhere;
         }
 
         .info strong {
@@ -664,6 +849,7 @@ $result = $conn->query($sql);
             border: 1px solid #ccc;
             border-radius: 7px;
             resize: vertical;
+            box-sizing: border-box;
         }
 
         .reject-submit {
@@ -696,7 +882,8 @@ $result = $conn->query($sql);
                 flex-direction: column;
             }
 
-            button {
+            .actions form,
+            .actions button {
                 width: 100%;
             }
 
@@ -704,23 +891,19 @@ $result = $conn->query($sql);
 
     </style>
 
+    <script src="../function.js" defer></script>
+
+</head>
+
 <body>
 
 <div class="dashboard-container">
 
-
-
-
     <nav class="navbar">
 
         <div class="navbar-left">
-
-            <div class="logo">
-                PondoLink
-            </div>
-
+            <div class="logo">PondoLink</div>
         </div>
-
 
         <div class="admin-profile">
 
@@ -734,12 +917,10 @@ $result = $conn->query($sql);
                     </p>
 
                     <div class="desktop-info">
-
                         <span>
                             Name:
-                            <?php echo htmlspecialchars($super_admin_name); ?>
+                            <?php echo $escape($super_admin_name); ?>
                         </span>
-
                     </div>
 
                 </div>
@@ -748,36 +929,33 @@ $result = $conn->query($sql);
 
         </div>
 
-
         <!-- LOGOUT -->
-  <form action="../logout.php" method="POST">
-    <input
-        type="hidden"
-        name="csrf_token"
-        value="<?php echo htmlspecialchars($_SESSION['logout_csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"
-    >
-    <button type="submit" class="logout-btn">Logout</button>
-</form>
+
+        <form action="../logout.php" method="POST">
+
+            <input
+                type="hidden"
+                name="csrf_token"
+                value="<?php echo $escape($logoutToken); ?>"
+            >
+
+            <button type="submit" class="logout-btn">
+                Logout
+            </button>
 
         </form>
 
     </nav>
 
-
-
-
     <button
         class="menu-toggle-out"
+        type="button"
         onclick="toggleSidebar()"
     >
         ☰
     </button>
 
-
-
     <div class="main-wrapper">
-
-
 
         <aside class="sidebar">
 
@@ -789,328 +967,329 @@ $result = $conn->query($sql);
 
                 <button
                     class="menu-toggle-in"
+                    type="button"
                     onclick="toggleSidebar()"
                 >
                     ☰
                 </button>
 
-                <?php include 'sidebar.php'; ?>
+                <?php include '../sidebar.php'; ?>
 
             </ul>
 
         </aside>
 
-
-
         <main class="content">
 
-        <section class = "summary-cards">
-<div class="card">
+            <section class="summary-cards">
 
-<h1>Organizer Verification</h1>
+                <div class="card">
 
-    <p class="subtitle">
-        Review pending organizer registration applications.
-    </p>
+                    <h1>Organizer Verification</h1>
 
-    <?php if ($message !== ''): ?>
+                    <p class="subtitle">
+                        Review pending organizer registration applications.
+                    </p>
 
-        <div class="message <?php echo $message_type; ?>">
-            <?php echo htmlspecialchars($message); ?>
-        </div>
+                    <?php if ($message !== ''): ?>
 
-    <?php endif; ?>
-
-
-    <?php if ($result && $result->num_rows > 0): ?>
-
-        <?php while ($application = $result->fetch_assoc()): ?>
-
-            <div class="application">
-
-                <div class="application-header">
-
-                    <h2>
-                        <?php echo htmlspecialchars($application['org_name']); ?>
-                    </h2>
-
-                    <span class="pending">
-                        PENDING
-                    </span>
-
-                </div>
-
-
-                <!-- ORGANIZATION INFORMATION -->
-
-                <div class="section">
-
-                    <h3>Organization Information</h3>
-
-                    <div class="info-grid">
-
-                        <div class="info">
-                            <strong>Organization Name</strong>
-                            <?php echo htmlspecialchars($application['org_name']); ?>
+                        <div class="message <?php echo $escape($message_type); ?>">
+                            <?php echo $escape($message); ?>
                         </div>
 
-                        <div class="info">
-                            <strong>Organization Type</strong>
-                            <?php echo htmlspecialchars($application['org_type']); ?>
-                        </div>
+                    <?php endif; ?>
 
-                        <div class="info">
-                            <strong>Date Established</strong>
-                            <?php echo htmlspecialchars($application['date_est']); ?>
-                        </div>
+                    <?php if ($result->num_rows > 0): ?>
 
-                    </div>
+                        <?php while ($application = $result->fetch_assoc()): ?>
 
-                </div>
+                            <div class="application">
 
+                                <div class="application-header">
 
-                <!-- ADMINISTRATOR INFORMATION -->
+                                    <h2>
+                                        <?php echo $escape($application['org_name']); ?>
+                                    </h2>
 
-                <div class="section">
+                                    <span class="pending">PENDING</span>
 
-                    <h3>Administrator Information</h3>
+                                </div>
 
-                    <div class="info-grid">
+                                <!-- ORGANIZATION INFORMATION -->
 
-                        <div class="info">
-                            <strong>Full Name</strong>
-                            <?php echo htmlspecialchars($application['adm_fname']); ?>
-                        </div>
+                                <div class="section">
 
-                        <div class="info">
-                            <strong>Birthdate</strong>
-                            <?php echo htmlspecialchars($application['adm_bday']); ?>
-                        </div>
+                                    <h3>Organization Information</h3>
 
-                        <div class="info">
-                            <strong>Role</strong>
-                            <?php echo htmlspecialchars($application['adm_role']); ?>
-                        </div>
+                                    <div class="info-grid">
 
-                        <div class="info">
-                            <strong>Username</strong>
-                            <?php echo htmlspecialchars($application['adm_usern']); ?>
-                        </div>
+                                        <div class="info">
+                                            <strong>Organization Name</strong>
+                                            <?php echo $escape($application['org_name']); ?>
+                                        </div>
 
-                    </div>
+                                        <div class="info">
+                                            <strong>Organization Type</strong>
+                                            <?php echo $escape($application['org_type']); ?>
+                                        </div>
 
-                </div>
+                                        <div class="info">
+                                            <strong>Date Established</strong>
+                                            <?php echo $escape($application['date_est']); ?>
+                                        </div>
 
+                                    </div>
 
-                <!-- CONTACT INFORMATION -->
+                                </div>
 
-                <div class="section">
+                                <!-- ADMINISTRATOR INFORMATION -->
 
-                    <h3>Contact Information</h3>
+                                <div class="section">
 
-                    <div class="info-grid">
+                                    <h3>Administrator Information</h3>
 
-                        <div class="info">
-                            <strong>Email</strong>
-                            <?php echo htmlspecialchars($application['adm_email']); ?>
-                        </div>
+                                    <div class="info-grid">
 
-                        <div class="info">
-                            <strong>Mobile Number</strong>
-                            <?php echo htmlspecialchars($application['adm_num']); ?>
-                        </div>
+                                        <div class="info">
+                                            <strong>Full Name</strong>
+                                            <?php echo $escape($application['adm_fname']); ?>
+                                        </div>
 
-                        <div class="info">
-                            <strong>Alternate Contact</strong>
-                            <?php echo htmlspecialchars($application['adm_alt']); ?>
-                        </div>
+                                        <div class="info">
+                                            <strong>Birthdate</strong>
+                                            <?php echo $escape($application['adm_bday']); ?>
+                                        </div>
 
-                    </div>
+                                        <div class="info">
+                                            <strong>Role</strong>
+                                            <?php echo $escape($application['adm_role']); ?>
+                                        </div>
 
-                </div>
+                                        <div class="info">
+                                            <strong>Username</strong>
+                                            <?php echo $escape($application['adm_usern']); ?>
+                                        </div>
 
+                                    </div>
 
-                <!-- ADDRESS -->
+                                </div>
 
-                <div class="section">
+                                <!-- CONTACT INFORMATION -->
 
-                    <h3>Address</h3>
+                                <div class="section">
 
-                    <div class="info-grid">
+                                    <h3>Contact Information</h3>
 
-                        <div class="info">
-                            <strong>Country</strong>
-                            <?php echo htmlspecialchars($application['adm_country']); ?>
-                        </div>
+                                    <div class="info-grid">
 
-                        <div class="info">
-                            <strong>Province</strong>
-                            <?php echo htmlspecialchars($application['adm_province']); ?>
-                        </div>
+                                        <div class="info">
+                                            <strong>Email</strong>
+                                            <?php echo $escape($application['adm_email']); ?>
+                                        </div>
 
-                        <div class="info">
-                            <strong>City</strong>
-                            <?php echo htmlspecialchars($application['adm_city']); ?>
-                        </div>
+                                        <div class="info">
+                                            <strong>Mobile Number</strong>
+                                            <?php echo $escape($application['adm_num']); ?>
+                                        </div>
 
-                        <div class="info">
-                            <strong>Barangay</strong>
-                            <?php echo htmlspecialchars($application['adm_brgy']); ?>
-                        </div>
+                                        <div class="info">
+                                            <strong>Alternate Contact</strong>
+                                            <?php echo $escape($application['adm_alt']); ?>
+                                        </div>
 
-                    </div>
+                                    </div>
 
-                </div>
+                                </div>
 
+                                <!-- ADDRESS -->
 
-                <!-- GOVERNMENT ID -->
+                                <div class="section">
 
-                <div class="section id-section">
+                                    <h3>Address</h3>
 
-                    <h3>Government-Issued ID</h3>
+                                    <div class="info-grid">
 
-                    <div class="info">
-                        <strong>ID Type</strong>
-                        <?php echo htmlspecialchars($application['id_type']); ?>
-                    </div>
+                                        <div class="info">
+                                            <strong>Country</strong>
+                                            <?php echo $escape($application['adm_country']); ?>
+                                        </div>
 
-                    <br>
+                                        <div class="info">
+                                            <strong>Province</strong>
+                                            <?php echo $escape($application['adm_province']); ?>
+                                        </div>
 
-                    <?php if (!empty($application['id_document'])): ?>
+                                        <div class="info">
+                                            <strong>City</strong>
+                                            <?php echo $escape($application['adm_city']); ?>
+                                        </div>
 
-                        <img
-                            src="../../<?php echo htmlspecialchars($application['id_document']); ?>"
-                            alt="Uploaded Government ID"
-                        >
+                                        <div class="info">
+                                            <strong>Barangay</strong>
+                                            <?php echo $escape($application['adm_brgy']); ?>
+                                        </div>
+
+                                    </div>
+
+                                </div>
+
+                                <!-- GOVERNMENT ID -->
+
+                                <div class="section id-section">
+
+                                    <h3>Government-Issued ID</h3>
+
+                                    <div class="info">
+                                        <strong>ID Type</strong>
+                                        <?php echo $escape($application['id_type']); ?>
+                                    </div>
+
+                                    <br>
+
+                                    <?php if (!empty($application['id_document'])): ?>
+
+                                        <img
+                                            src="../../<?php echo $escape($application['id_document']); ?>"
+                                            alt="Uploaded Government ID"
+                                        >
+
+                                    <?php else: ?>
+
+                                        <p>No ID document uploaded.</p>
+
+                                    <?php endif; ?>
+
+                                </div>
+
+                                <!-- SUBMISSION -->
+
+                                <div class="section">
+
+                                    <div class="info">
+                                        <strong>Submitted At</strong>
+                                        <?php echo $escape($application['submitted_at']); ?>
+                                    </div>
+
+                                </div>
+
+                                <!-- ACTIONS -->
+
+                                <div class="actions">
+
+                                    <!-- APPROVE -->
+
+                                    <form
+                                        method="POST"
+                                        onsubmit="return confirm('Are you sure you want to approve this organizer?');"
+                                    >
+
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            value="<?php echo $escape($csrfToken); ?>"
+                                        >
+
+                                        <input
+                                            type="hidden"
+                                            name="verification_id"
+                                            value="<?php echo (int) $application['id']; ?>"
+                                        >
+
+                                        <input
+                                            type="hidden"
+                                            name="action"
+                                            value="approve"
+                                        >
+
+                                        <button
+                                            type="submit"
+                                            class="approve-btn"
+                                        >
+                                            ✓ Approve
+                                        </button>
+
+                                    </form>
+
+                                    <!-- REJECT -->
+
+                                    <button
+                                        type="button"
+                                        class="reject-btn"
+                                        onclick="showRejectBox(<?php echo (int) $application['id']; ?>)"
+                                    >
+                                        ✕ Reject
+                                    </button>
+
+                                </div>
+
+                                <!-- REJECTION FORM -->
+
+                                <div
+                                    class="reject-box"
+                                    id="reject-box-<?php echo (int) $application['id']; ?>"
+                                >
+
+                                    <form method="POST">
+
+                                        <input
+                                            type="hidden"
+                                            name="csrf_token"
+                                            value="<?php echo $escape($csrfToken); ?>"
+                                        >
+
+                                        <input
+                                            type="hidden"
+                                            name="verification_id"
+                                            value="<?php echo (int) $application['id']; ?>"
+                                        >
+
+                                        <input
+                                            type="hidden"
+                                            name="action"
+                                            value="reject"
+                                        >
+
+                                        <textarea
+                                            name="rejection_reason"
+                                            placeholder="Enter reason for rejection..."
+                                            maxlength="2000"
+                                            required
+                                        ></textarea>
+
+                                        <button
+                                            type="submit"
+                                            class="reject-submit"
+                                            onclick="return confirm('Are you sure you want to reject this application?');"
+                                        >
+                                            Confirm Rejection
+                                        </button>
+
+                                    </form>
+
+                                </div>
+
+                            </div>
+
+                        <?php endwhile; ?>
 
                     <?php else: ?>
 
-                        <p>No ID document uploaded.</p>
+                        <div class="no-pending">
+
+                            <h2>No Pending Applications</h2>
+
+                            <p>
+                                There are currently no organizer applications
+                                waiting for verification.
+                            </p>
+
+                        </div>
 
                     <?php endif; ?>
 
                 </div>
 
-
-                <!-- SUBMISSION -->
-
-                <div class="section">
-
-                    <div class="info">
-                        <strong>Submitted At</strong>
-                        <?php echo htmlspecialchars($application['submitted_at']); ?>
-                    </div>
-
-                </div>
-
-
-                <!-- ACTIONS -->
-
-                <div class="actions">
-
-                    <!-- APPROVE -->
-
-                    <form method="POST"
-                          onsubmit="return confirm('Are you sure you want to approve this organizer?');">
-
-                        <input
-                            type="hidden"
-                            name="verification_id"
-                            value="<?php echo $application['id']; ?>"
-                        >
-
-                        <input
-                            type="hidden"
-                            name="action"
-                            value="approve"
-                        >
-
-                        <button
-                            type="submit"
-                            class="approve-btn"
-                        >
-                            ✓ Approve
-                        </button>
-
-                    </form>
-
-
-                    <!-- REJECT -->
-
-                    <button
-                        type="button"
-                        class="reject-btn"
-                        onclick="showRejectBox(<?php echo $application['id']; ?>)"
-                    >
-                        ✕ Reject
-                    </button>
-
-                </div>
-
-
-                <!-- REJECTION FORM -->
-
-                <div
-                    class="reject-box"
-                    id="reject-box-<?php echo $application['id']; ?>"
-                >
-
-                    <form method="POST">
-
-                        <input
-                            type="hidden"
-                            name="verification_id"
-                            value="<?php echo $application['id']; ?>"
-                        >
-
-                        <input
-                            type="hidden"
-                            name="action"
-                            value="reject"
-                        >
-
-                        <textarea
-                            name="rejection_reason"
-                            placeholder="Enter reason for rejection..."
-                            required
-                        ></textarea>
-
-                        <button
-                            type="submit"
-                            class="reject-submit"
-                        >
-                            Confirm Rejection
-                        </button>
-
-                    </form>
-
-                </div>
-
-            </div>
-
-        <?php endwhile; ?>
-
-    <?php else: ?>
-
-        <div class="no-pending">
-
-            <h2>No Pending Applications</h2>
-
-            <p>
-                There are currently no organizer applications waiting for verification.
-            </p>
-
-        </div>
-
-    <?php endif; ?>
-
-</div>
-
-</div>
-      </section>
-
-
-
+            </section>
 
         </main>
 
@@ -1118,31 +1297,37 @@ $result = $conn->query($sql);
 
 </div>
 
-
-</body>
-
-</html>
 <script>
-            function toggleSidebar() {
+
+    function toggleSidebar() {
         document.querySelector('.sidebar').classList.toggle('active');
-            }
-        const currentDate = new Date().toDateString();
-
-const date1 = document.getElementById('currentDate1');
-const date2 = document.getElementById('currentDate2');
-
-date1.textContent = currentDate;
-date2.textContent = currentDate;
-function showRejectBox(id) {
-
-    const box = document.getElementById("reject-box-" + id);
-
-    if (box.style.display === "block") {
-        box.style.display = "none";
-    } else {
-        box.style.display = "block";
     }
 
-}
+    function showRejectBox(id) {
 
-    </script>
+        const box = document.getElementById("reject-box-" + id);
+
+        if (box.style.display === "block") {
+            box.style.display = "none";
+        } else {
+            box.style.display = "block";
+        }
+
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+
+        const currentDate = new Date().toDateString();
+
+        const date1 = document.getElementById('currentDate1');
+
+        if (date1) {
+            date1.textContent = currentDate;
+        }
+
+    });
+
+</script>
+
+</body>
+</html>

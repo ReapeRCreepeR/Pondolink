@@ -8,149 +8,115 @@ header('Content-Type: application/json');
 $conn = new mysqli("localhost", "root", "", "paluwagan");
 
 if ($conn->connect_error) {
-
-    echo json_encode([
-        "status" => "error",
-        "message" => "Database connection failed."
-    ]);
-
+    echo json_encode(["status" => "error"]);
     exit();
 }
 
 $conn->set_charset("utf8mb4");
 
-
 $type = $_GET['type'] ?? '';
 $value = trim($_GET['value'] ?? '');
 
-
 if ($value === '') {
-
-    echo json_encode([
-        "status" => "empty"
-    ]);
-
+    echo json_encode(["status" => "empty"]);
     exit();
 }
 
-
-/*
-|--------------------------------------------------------------------------
-| CHECK EMAIL
-|--------------------------------------------------------------------------
-*/
-
-if ($type === 'email') {
-
-    $stmt = $conn->prepare("
-        SELECT id
-        FROM admin_log
-        WHERE adm_email = ?
-
-        UNION
-
-        SELECT id
-        FROM admin_verifications
-        WHERE adm_email = ?
-        AND verification_status IN ('pending', 'approved')
-
-        LIMIT 1
-    ");
-
-    if (!$stmt) {
-
-        echo json_encode([
-            "status" => "error",
-            "message" => $conn->error
-        ]);
-
-        exit();
-    }
-
-    $stmt->bind_param(
-        "ss",
-        $value,
-        $value
-    );
-}
+if ($type === 'username') {
 
 
-/*
-|--------------------------------------------------------------------------
-| CHECK USERNAME
-|--------------------------------------------------------------------------
-*/
-
-elseif ($type === 'username') {
-
-    $stmt = $conn->prepare("
-        SELECT id
-        FROM admin_log
+    $sql = "
+        SELECT 1 FROM admin_log
         WHERE adm_usern = ?
 
-        UNION
+        UNION ALL
 
-        SELECT id
-        FROM admin_verifications
+        SELECT 1 FROM admin_verifications
         WHERE adm_usern = ?
         AND verification_status IN ('pending', 'approved')
 
+        UNION ALL
+
+        SELECT 1 FROM admin_signup_pending
+        WHERE adm_usern = ?
+        AND verification_expires_at > NOW()
+
+        UNION ALL
+
+        SELECT 1 FROM member_log
+        WHERE username = ?
+
+        UNION ALL
+
+        SELECT 1 FROM member_signup_pending
+        WHERE username = ?
+
+        UNION ALL
+
+        SELECT 1 FROM super_admins
+        WHERE username = ?
+
         LIMIT 1
-    ");
+    ";
 
-    if (!$stmt) {
+} elseif ($type === 'email') {
 
-        echo json_encode([
-            "status" => "error",
-            "message" => $conn->error
-        ]);
+    $sql = "
+        SELECT 1 FROM admin_log
+        WHERE adm_email = ?
 
-        exit();
-    }
+        UNION ALL
 
-    $stmt->bind_param(
-        "ss",
-        $value,
-        $value
-    );
-}
+        SELECT 1 FROM admin_verifications
+        WHERE adm_email = ?
+        AND verification_status IN ('pending', 'approved')
 
+        UNION ALL
 
-/*
-|--------------------------------------------------------------------------
-| INVALID CHECK TYPE
-|--------------------------------------------------------------------------
-*/
+        SELECT 1 FROM admin_signup_pending
+        WHERE adm_email = ?
+        AND verification_expires_at > NOW()
 
-else {
+        UNION ALL
 
-    echo json_encode([
-        "status" => "error",
-        "message" => "Invalid check type."
-    ]);
+        SELECT 1 FROM super_admins
+        WHERE email = ?
 
+        LIMIT 1
+    ";
+
+} else {
+
+    echo json_encode(["status" => "error"]);
     exit();
 }
 
+$stmt = $conn->prepare($sql);
 
+if (!$stmt) {
+    echo json_encode(["status" => "error"]);
+    exit();
+}
+
+if ($type === 'username') {
+    $stmt->bind_param(
+        "ssssss",
+        $value, $value, $value,
+        $value, $value, $value
+    );
+} else {
+    $stmt->bind_param(
+        "ssss",
+        $value, $value, $value, $value
+    );
+}
 $stmt->execute();
 
 $result = $stmt->get_result();
 
-
-if ($result->num_rows > 0) {
-
-    echo json_encode([
-        "status" => "exists"
-    ]);
-
-} else {
-
-    echo json_encode([
-        "status" => "available"
-    ]);
-}
-
+echo json_encode([
+    "status" => $result->num_rows > 0 ? "exists" : "available"
+]);
 
 $stmt->close();
 $conn->close();

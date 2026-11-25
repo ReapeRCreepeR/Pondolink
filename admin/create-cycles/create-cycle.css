@@ -115,6 +115,7 @@
         .action-buttons {
             gap: 10px;
             margin-top: 25px;
+            
         }
 
         .action-buttons button {
@@ -294,42 +295,34 @@
 .schedule-table th {
     background-color: #73aeed;
 }
+:root {
+    --sidebar-width: 220px; /* match your actual sidebar width */
+}
 
-/*mobile*/
-        @media (min-width:320px) and  (max-width: 766px) {
-
-            .container {
-                padding: 20px;
-            }
-
-            .action-buttons {
-                flex-direction: column;
-            }
-
-            .group-box{
-                margin-left: 0%;
-                max-width: 100%;
-            }
-  
-        }
-
-    @media (min-width:767px) and (max-width:1023px){
-
-            .group-box{
-                margin-left: 30%;
-                width: 70%;
-            
-            }
-
+/* Phone: sidebar hidden/collapsed */
+@media (max-width: 766px) {
+    .container { padding: 20px; }
+    .action-buttons { flex-direction: column; }
+    .group-box {
+        margin-left: 0;
+        width: 100%;
     }
+}
 
-        @media (min-width:1024px) and (max-width:2560px){
+/* Tablet: sidebar visible */
+@media (min-width: 769px) and (max-width: 1023px) {
+    .group-box {
+        margin-left: var(--sidebar-width);
+        width: calc(100% - var(--sidebar-width));
+        height: 600px !important;
+    }
+}
 
-            .group-box{
-                width: 75%;
-                margin-left: 18%;
-
-                height: 380px !important;
-            }
-        }
-    
+/* Desktop */
+@media (min-width: 1024px) {
+    .group-box {
+        width: 75%;
+        margin-left: 18%;
+        height: 600px !important;
+    }
+}

@@ -225,10 +225,16 @@ foreach ($archivedCycles as $cycle) {
             color: #64748b;
         }
 
-        @media (max-width: 850px) {
+        @media (-width: 768px) {
             .history-grid {
                 grid-template-columns: repeat(2, 1fr);
             }
+                    .content {
+            margin-left: 250px;
+            width: calc(100% - 250px);
+            box-sizing: border-box;
+            padding: 25px;
+        }
 
             .history-slots {
                 grid-template-columns: repeat(2, 1fr);
@@ -242,6 +248,12 @@ foreach ($archivedCycles as $cycle) {
 
             .history-card {
                 padding: 18px;
+            }
+            body{
+                padding: 0px;
+            }
+            .history-grid {
+                grid-template-columns: 1fr;
             }
         }
     </style>

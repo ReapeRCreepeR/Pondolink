@@ -1,3 +1,4 @@
+
 <?php
 
 header('Content-Type: application/json');
@@ -26,13 +27,86 @@ if ($value === '') {
 if ($type === 'username') {
 
     $stmt = $conn->prepare(
-        "SELECT id FROM member_log WHERE username = ? LIMIT 1"
+        "SELECT 1 FROM member_log
+         WHERE username = ?
+
+         UNION ALL
+
+         SELECT 1 FROM member_signup_pending
+         WHERE username = ?
+
+         UNION ALL
+
+         SELECT 1 FROM admin_log
+         WHERE adm_usern = ?
+
+         UNION ALL
+
+         SELECT 1 FROM admin_signup_pending
+         WHERE adm_usern = ?
+
+         UNION ALL
+
+         SELECT 1 FROM admin_verifications
+         WHERE adm_usern = ?
+         AND verification_status IN ('pending', 'approved')
+
+         UNION ALL
+
+         SELECT 1 FROM super_admins
+         WHERE username = ?
+
+         LIMIT 1"
     );
 
-} elseif ($type === 'email') {
+    $stmt->bind_param(
+        "ssssss",
+        $value, $value, $value,
+        $value, $value, $value
+    );
+}elseif ($type === 'email') {
 
     $stmt = $conn->prepare(
-        "SELECT id FROM member_log WHERE email = ? LIMIT 1"
+        "SELECT 1 FROM member_log
+         WHERE email = ?
+
+         UNION ALL
+
+         SELECT 1 FROM member_signup_pending
+         WHERE email = ?
+
+         UNION ALL
+
+         SELECT 1 FROM admin_log
+         WHERE adm_email = ?
+
+         UNION ALL
+
+         SELECT 1 FROM admin_signup_pending
+         WHERE adm_email = ?
+
+         UNION ALL
+
+         SELECT 1 FROM admin_verifications
+         WHERE adm_email = ?
+         AND verification_status <> 'rejected'
+
+         UNION ALL
+
+         SELECT 1 FROM super_admins
+         WHERE email = ?
+
+         LIMIT 1"
+    );
+
+    $stmt->bind_param(
+        "ssssss",
+        $value,
+        $value,
+        $value,
+        $value,
+        $value,
+        $value
     );
 
 } else {
@@ -43,7 +117,13 @@ if ($type === 'username') {
     exit();
 }
 
-$stmt->bind_param("s", $value);
+if (!$stmt) {
+    echo json_encode([
+        "error" => "Query preparation failed"
+    ]);
+    exit();
+}
+
 $stmt->execute();
 
 $result = $stmt->get_result();
@@ -54,4 +134,3 @@ echo json_encode([
 
 $stmt->close();
 $conn->close();
-?>

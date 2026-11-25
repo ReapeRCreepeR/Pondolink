@@ -1,13 +1,25 @@
 <?php
+
 require_once 'db_connect.php';
 
-$search = $_GET['search'] ?? '';
-$search = trim($search);
+if (
+    !isset($_SESSION['super_admin_logged_in']) ||
+    $_SESSION['super_admin_logged_in'] !== true
+) {
+    header("Location: homepage_superAdmin.php");
+    exit();
+}
+
+if (empty($_SESSION['logout_csrf_token'])) {
+    $_SESSION['logout_csrf_token'] = bin2hex(random_bytes(32));
+}
+
+$search = trim($_GET['search'] ?? '');
 
 if ($search !== '') {
 
-    $sql_member_list = "
-        SELECT 
+    $sql = "
+        SELECT
             id,
             fullname,
             email,
@@ -24,7 +36,7 @@ if ($search !== '') {
         ORDER BY id ASC
     ";
 
-    $stmt = $conn->prepare($sql_member_list);
+    $stmt = $conn->prepare($sql);
 
     $searchTerm = "%" . $search . "%";
 
@@ -43,8 +55,8 @@ if ($search !== '') {
 
 } else {
 
-    $sql_member_list = "
-        SELECT 
+    $sql = "
+        SELECT
             id,
             fullname,
             email,
@@ -56,222 +68,362 @@ if ($search !== '') {
         ORDER BY id ASC
     ";
 
-    $result_member_list = $conn->query($sql_member_list);
+    $result_member_list = $conn->query($sql);
 }
-?>
 
-<style>
-    .table-container {
-        height: 260px !important;
-    }
-</style>
+?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <link rel="stylesheet" href="dashboard_super.css">
     <link rel="stylesheet" href="../admin/member-count.css">
 
-    <title>Document</title>
+    <title>PondoLink | View Members</title>
+
+    <style>
+
+        .table-container {
+            height: 260px !important;
+            overflow: auto;
+        }
+
+        .navbar-right {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .logout-form {
+            margin: 0;
+        }
+
+        .logout-btn {
+            cursor: pointer;
+        }
+
+    </style>
+
 </head>
+
 <body>
 
-    <div class="dashboard-container">
-        <!-- TOP NAVBAR -->
-<?php session_start(); ?>
+<div class="dashboard-container">
+
+    <!-- NAVBAR -->
+
     <nav class="navbar">
-    <div class="navbar-left">
-        <div class="logo">PondoLink</div>
-    </div>
-            <!--<button class="nav-btn">🔔</button>-->
 
-    <div class="admin-profile">
+        <div class="navbar-left">
+            <div class="logo">PondoLink</div>
+        </div>
 
-    <div class="navbar-right"><!--FOR PC-->
-        <div class="nameDate">
-        <p>Date: <span class="date" id="currentDate1"></span></p>
+        <div class="admin-profile">
 
+            <div class="navbar-right">
 
-    <div class="desktop-info">
+                <div class="nameDate">
 
-        <?php
-            if(isset($_SESSION['super_admin_name'])){
-    echo "<span> Name: " .$_SESSION['super_admin_name']."</span>  ";
-            } elseif(isset($_SESSION['member_fullname'])){
-    echo "<span>Logged in as ".$_SESSION['member_fullname']."</span>";
-            } else {    echo "<span>Not logged in</span>";
-}
-?>
+                    <p>
+                        Date:
+                        <span class="date" id="currentDate1"></span>
+                    </p>
+
+                    <div class="desktop-info">
+
+                        <span>
+                            Name:
+                            <?= htmlspecialchars(
+                                $_SESSION['super_admin_name'] ?? 'Super Admin',
+                                ENT_QUOTES,
+                                'UTF-8'
+                            ) ?>
+                        </span>
+
+                    </div>
+
                 </div>
+
+                <!-- LOGOUT -->
+
+                <form action="logout.php" method="POST" class="logout-form">
+
+                    <input
+                        type="hidden"
+                        name="csrf_token"
+                        value="<?= htmlspecialchars(
+                            $_SESSION['logout_csrf_token'],
+                            ENT_QUOTES,
+                            'UTF-8'
+                        ) ?>"
+                    >
+
+                    <button type="submit" class="logout-btn">
+                        Logout
+                    </button>
+
+                </form>
+
             </div>
-        </div>  
-    </div>
-   <form action="logout.php" method="post" style="display:inline;">
-            <button type="submit" class="logout-btn">Logout</button>
-        </form>
-</nav>
+
+        </div>
+
+    </nav>
+
 </div>
-<button class="menu-toggle-out" onclick="toggleSidebar()">☰</button>
 
+<!-- MOBILE SIDEBAR BUTTON -->
 
-        <!-- Logout button -->
+<button class="menu-toggle-out" onclick="toggleSidebar()">
+    ☰
+</button>
 
-        <div class="main-wrapper">
-            <!-- SIDEBAR MENU -->
-            <aside class="sidebar">
-                <ul class="menu">
-                    <br><br><br>
-                    <button class="menu-toggle-in" onclick="toggleSidebar()">☰</button>
-                    <?php include 'sidebar.php'; ?>
-                </ul>
-            </aside>
+<div class="main-wrapper">
 
-            <!-- MAIN CONTENT -->
-            <main class="content">
-                <div class="nameDateMobile">
-        <p>Date: <span class="date" id="currentDate2"></span></p>
+    <!-- SIDEBAR -->
 
+    <aside class="sidebar">
 
-    <div class="desktop-info">
+        <ul class="menu">
 
-        <?php
-            if(isset($_SESSION['super_admin_name'])){
-    echo "<span> Name: " .$_SESSION['super_admin_name']."</span>  ";
-            } elseif(isset($_SESSION['member_fullname'])){
-    echo "<span>Logged in as ".$_SESSION['member_fullname']."</span>";
-            } else {    echo "<span>Not logged in</span>";
-}
-?>
-                </div>
+            <br><br><br>
+
+            <button
+                class="menu-toggle-in"
+                onclick="toggleSidebar()"
+            >
+                ☰
+            </button>
+
+            <?php include 'sidebar.php'; ?>
+
+        </ul>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+
+    <main class="content">
+
+        <div class="nameDateMobile">
+
+            <p>
+                Date:
+                <span class="date" id="currentDate2"></span>
+            </p>
+
+            <div class="desktop-info">
+
+                <span>
+                    Name:
+                    <?= htmlspecialchars(
+                        $_SESSION['super_admin_name'] ?? 'Super Admin',
+                        ENT_QUOTES,
+                        'UTF-8'
+                    ) ?>
+                </span>
+
             </div>
 
-                <!-- SUMMARY CARDS -->
-                <section class="summary-cards">
-                    <div class="card">
-                    <h3 style="font-size: large">Total Members</h3>
-                    <br><br>
-                     <section class="data-section">
+        </div>
 
-                <h2>Registered Members</h2>
-                <form method="GET" action="">
-    <input
-        type="text"
-        name="search"
-        placeholder="Search member..."
-        value="<?= htmlspecialchars($_GET['search'] ?? '') ?>"
-    >
-        
-        <button type="submit">Search</button>
+        <!-- MEMBER LIST -->
 
+        <section class="summary-cards">
 
-</form>
+            <div class="card">
 
+                <h3 style="font-size: large;">
+                    Total Members
+                </h3>
 
-                <div class="table-container">
+                <br><br>
 
-                    <table>
+                <section class="data-section">
 
-                        <thead>
+                    <h2>Registered Members</h2>
 
-                            <tr>
+                    <!-- SEARCH -->
 
-                                <th>ID</th>
+                    <form method="GET" action="">
 
-                                <th>Full Name</th>
+                        <input
+                            type="text"
+                            name="search"
+                            placeholder="Search member..."
+                            value="<?= htmlspecialchars(
+                                $search,
+                                ENT_QUOTES,
+                                'UTF-8'
+                            ) ?>"
+                        >
 
-                                <th>Email</th>
+                        <button type="submit">
+                            Search
+                        </button>
 
-                                <th>Mobile</th>
+                    </form>
 
-                                <th>Username</th>
+                    <!-- TABLE -->
 
-                                <th>Group ID</th>
+                    <div class="table-container">
 
-                                <th>Registered</th>
+                        <table>
 
-                            </tr>
-
-                        </thead>
-
-
-                        <tbody>
-
-                        <?php if ($result_member_list && $result_member_list->num_rows > 0): ?>
-
-                            <?php while ($member = $result_member_list->fetch_assoc()): ?>
+                            <thead>
 
                                 <tr>
 
-                                    <td>
-                                        <?= htmlspecialchars($member['id']) ?>
-                                    </td>
-
-                                    <td>
-                                        <?= htmlspecialchars($member['fullname']) ?>
-                                    </td>
-
-                                    <td>
-                                        <?= htmlspecialchars($member['email']) ?>
-                                    </td>
-
-                                    <td>
-                                        <?= htmlspecialchars($member['mobile']) ?>
-                                    </td>
-
-                                    <td>
-                                        <?= htmlspecialchars($member['username']) ?>
-                                    </td>
-
-                                    <td>
-                                        <?= htmlspecialchars($member['group_id']) ?>
-                                    </td>
-
-                                    <td>
-                                        <?= htmlspecialchars($member['created_at']) ?>
-                                    </td>
+                                    <th>ID</th>
+                                    <th>Full Name</th>
+                                    <th>Email</th>
+                                    <th>Mobile</th>
+                                    <th>Username</th>
+                                    <th>Group ID</th>
+                                    <th>Registered</th>
 
                                 </tr>
 
-                            <?php endwhile; ?>
+                            </thead>
 
-                        <?php else: ?>
+                            <tbody>
 
-                            <tr>
+                                <?php if (
+                                    $result_member_list &&
+                                    $result_member_list->num_rows > 0
+                                ): ?>
 
-                                <td colspan="7">
-                                    No members found.
-                                </td>
+                                    <?php while (
+                                        $member = $result_member_list->fetch_assoc()
+                                    ): ?>
 
-                            </tr>
+                                        <tr>
 
-                        <?php endif; ?>
+                                            <td>
+                                                <?= htmlspecialchars(
+                                                    (string)$member['id'],
+                                                    ENT_QUOTES,
+                                                    'UTF-8'
+                                                ) ?>
+                                            </td>
 
-                        </tbody>
+                                            <td>
+                                                <?= htmlspecialchars(
+                                                    $member['fullname'],
+                                                    ENT_QUOTES,
+                                                    'UTF-8'
+                                                ) ?>
+                                            </td>
 
-                    </table>
+                                            <td>
+                                                <?= htmlspecialchars(
+                                                    $member['email'],
+                                                    ENT_QUOTES,
+                                                    'UTF-8'
+                                                ) ?>
+                                            </td>
 
-                </div>
+                                            <td>
+                                                <?= htmlspecialchars(
+                                                    $member['mobile'],
+                                                    ENT_QUOTES,
+                                                    'UTF-8'
+                                                ) ?>
+                                            </td>
 
-            </section>                   
-        </div>                
-    </section>
-                
+                                            <td>
+                                                <?= htmlspecialchars(
+                                                    $member['username'],
+                                                    ENT_QUOTES,
+                                                    'UTF-8'
+                                                ) ?>
+                                            </td>
 
+                                            <td>
+                                                <?= htmlspecialchars(
+                                                    (string)$member['group_id'],
+                                                    ENT_QUOTES,
+                                                    'UTF-8'
+                                                ) ?>
+                                            </td>
 
-    <script>
-            function toggleSidebar() {
+                                            <td>
+                                                <?= htmlspecialchars(
+                                                    (string)$member['created_at'],
+                                                    ENT_QUOTES,
+                                                    'UTF-8'
+                                                ) ?>
+                                            </td>
+
+                                        </tr>
+
+                                    <?php endwhile; ?>
+
+                                <?php else: ?>
+
+                                    <tr>
+
+                                        <td colspan="7">
+                                            No members found.
+                                        </td>
+
+                                    </tr>
+
+                                <?php endif; ?>
+
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+                </section>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
+
+<script>
+
+    function toggleSidebar() {
+
         document.querySelector('.sidebar').classList.toggle('active');
-            }
-        const currentDate = new Date().toDateString();
 
-const date1 = document.getElementById('currentDate1');
-const date2 = document.getElementById('currentDate2');
+    }
 
-date1.textContent = currentDate;
-date2.textContent = currentDate;
-    </script>
-    
+    const currentDate = new Date().toDateString();
+
+    const date1 = document.getElementById('currentDate1');
+    const date2 = document.getElementById('currentDate2');
+
+    if (date1) {
+        date1.textContent = currentDate;
+    }
+
+    if (date2) {
+        date2.textContent = currentDate;
+    }
+
+</script>
+
 </body>
 </html>
+
+<?php
+
+if (isset($stmt)) {
+    $stmt->close();
+}
+
+$conn->close();
+
+?>

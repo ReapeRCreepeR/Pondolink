@@ -1,8 +1,12 @@
+
 <?php
 
 session_start();
 
 require_once "../db.php";
+
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
 
 /*
 |--------------------------------------------------------------------------
@@ -15,7 +19,7 @@ if (!isset($_SESSION['admin_id'])) {
     exit();
 }
 
-$admin_id = $_SESSION['admin_id'];
+$admin_id = (int) $_SESSION['admin_id'];
 
 
 /*
@@ -32,29 +36,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 /*
 |--------------------------------------------------------------------------
-| GET DATA
+| GET FORM DATA
 |--------------------------------------------------------------------------
 */
 
-$request_id = $_POST['request_id'] ?? '';
+$request_id = (int) ($_POST['request_id'] ?? 0);
 $action = $_POST['action'] ?? '';
 
-
-if (!is_numeric($request_id)) {
+if ($request_id <= 0) {
+    $_SESSION['error'] = "Invalid join request. Please refresh the page.";
     header("Location: join_requests.php");
     exit();
 }
 
-$request_id = (int)$request_id;
-
-
-/*
-|--------------------------------------------------------------------------
-| ONLY ALLOW APPROVE OR REJECT
-|--------------------------------------------------------------------------
-*/
-
-if ($action !== 'approve' && $action !== 'reject') {
+if (!in_array($action, ['approve', 'reject'], true)) {
+    $_SESSION['error'] = "Invalid request action.";
     header("Location: join_requests.php");
     exit();
 }
@@ -66,26 +62,19 @@ if ($action !== 'approve' && $action !== 'reject') {
 |--------------------------------------------------------------------------
 */
 
-$conn->begin_transaction();
-
 try {
+
+    $conn->begin_transaction();
+
 
     /*
     |--------------------------------------------------------------------------
-    | GET REQUEST
+    | FIND JOIN REQUEST
     |--------------------------------------------------------------------------
-    |
-    | FOR UPDATE prevents another process from changing
-    | this request at the same time.
-    |
     */
 
     $sql = "
-        SELECT
-            id,
-            member_id,
-            group_id,
-            status
+        SELECT id, member_id, group_id, status
         FROM join_requests
         WHERE id = ?
         LIMIT 1
@@ -93,17 +82,10 @@ try {
     ";
 
     $stmt = $conn->prepare($sql);
-
-    if (!$stmt) {
-        throw new Exception("Request lookup failed.");
-    }
-
     $stmt->bind_param("i", $request_id);
-
     $stmt->execute();
 
     $result = $stmt->get_result();
-
     $request = $result->fetch_assoc();
 
     $stmt->close();
@@ -111,153 +93,257 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | REQUEST EXISTS?
+    | CHECK IF REQUEST EXISTS
     |--------------------------------------------------------------------------
     */
 
     if (!$request) {
-        throw new Exception("Join request does not exist.");
+        throw new Exception(
+            "This join request no longer exists. Please refresh the page."
+        );
     }
 
 
     /*
     |--------------------------------------------------------------------------
-    | MAKE SURE REQUEST BELONGS TO THIS ADMIN
+    | VERIFY ADMIN OWNERSHIP
     |--------------------------------------------------------------------------
     */
 
-    if ((int)$request['group_id'] !== (int)$admin_id) {
-        throw new Exception("Unauthorized request.");
+    if ((int) $request['group_id'] !== $admin_id) {
+        throw new Exception("You are not authorized to process this request.");
     }
 
 
     /*
     |--------------------------------------------------------------------------
-    | ONLY PENDING REQUESTS CAN BE PROCESSED
+    | CHECK REQUEST STATUS
     |--------------------------------------------------------------------------
     */
 
     if ($request['status'] !== 'pending') {
-        throw new Exception("This request has already been processed.");
+        throw new Exception(
+            "This join request has already been processed. Please refresh the page."
+        );
     }
 
 
     /*
     |--------------------------------------------------------------------------
-    | APPROVE
+    | APPROVE REQUEST
     |--------------------------------------------------------------------------
     */
 
     if ($action === 'approve') {
 
         /*
-        | Add member to the organization
+        | Lock and check member account
         */
 
-        $member_sql = "
+        $memberSql = "
+            SELECT id, group_id
+            FROM member_log
+            WHERE id = ?
+            LIMIT 1
+            FOR UPDATE
+        ";
+
+        $memberStmt = $conn->prepare($memberSql);
+        $memberStmt->bind_param("i", $request['member_id']);
+        $memberStmt->execute();
+
+        $memberResult = $memberStmt->get_result();
+        $member = $memberResult->fetch_assoc();
+
+        $memberStmt->close();
+
+        if (!$member) {
+            throw new Exception("Member account does not exist.");
+        }
+
+        if (
+            $member['group_id'] !== null &&
+            (int) $member['group_id'] !== 0 &&
+            (int) $member['group_id'] !== $admin_id
+        ) {
+            throw new Exception(
+                "This member already belongs to another organization."
+            );
+        }
+
+
+        /*
+        | Add member to organization
+        */
+
+        $updateMemberSql = "
             UPDATE member_log
             SET group_id = ?
             WHERE id = ?
         ";
 
-        $member_stmt = $conn->prepare($member_sql);
+        $updateMemberStmt = $conn->prepare($updateMemberSql);
 
-        if (!$member_stmt) {
-            throw new Exception("Member update failed.");
-        }
-
-        $member_stmt->bind_param(
+        $updateMemberStmt->bind_param(
             "ii",
             $request['group_id'],
             $request['member_id']
         );
 
-        $member_stmt->execute();
-
-        $member_stmt->close();
+        $updateMemberStmt->execute();
+        $updateMemberStmt->close();
 
 
         /*
-        | Change request status
+        | Update join request status
         */
 
-        $request_sql = "
+        $updateRequestSql = "
             UPDATE join_requests
-            SET status = 'approved'
+            SET status = 'approved',
+                reviewed_at = CURRENT_TIMESTAMP
             WHERE id = ?
+            AND status = 'pending'
         ";
 
-        $request_stmt = $conn->prepare($request_sql);
+        $updateRequestStmt = $conn->prepare($updateRequestSql);
+        $updateRequestStmt->bind_param("i", $request_id);
+        $updateRequestStmt->execute();
 
-        if (!$request_stmt) {
-            throw new Exception("Request approval failed.");
+        if ($updateRequestStmt->affected_rows !== 1) {
+            $updateRequestStmt->close();
+
+            throw new Exception(
+                "This request could not be approved. Please refresh the page."
+            );
         }
 
-        $request_stmt->bind_param(
-            "i",
-            $request_id
-        );
+        $updateRequestStmt->close();
 
-        $request_stmt->execute();
 
-        $request_stmt->close();
+        /*
+        | Notification details
+        */
+
+        $notificationTitle = "Successfully Added to Group!";
+
+        $notificationMessage =
+            "Your request has been approved. You are now officially a member of this paluwagan group!";
+
+        $notificationType = "membership_approved";
     }
 
 
     /*
     |--------------------------------------------------------------------------
-    | REJECT
+    | REJECT REQUEST
     |--------------------------------------------------------------------------
     */
 
     elseif ($action === 'reject') {
 
-        $request_sql = "
+        $updateRequestSql = "
             UPDATE join_requests
-            SET status = 'rejected'
+            SET status = 'rejected',
+                reviewed_at = CURRENT_TIMESTAMP
             WHERE id = ?
+            AND status = 'pending'
         ";
 
-        $request_stmt = $conn->prepare($request_sql);
+        $updateRequestStmt = $conn->prepare($updateRequestSql);
+        $updateRequestStmt->bind_param("i", $request_id);
+        $updateRequestStmt->execute();
 
-        if (!$request_stmt) {
-            throw new Exception("Request rejection failed.");
+        if ($updateRequestStmt->affected_rows !== 1) {
+            $updateRequestStmt->close();
+
+            throw new Exception(
+                "This request could not be rejected. Please refresh the page."
+            );
         }
 
-        $request_stmt->bind_param(
-            "i",
-            $request_id
-        );
+        $updateRequestStmt->close();
 
-        $request_stmt->execute();
 
-        $request_stmt->close();
+        /*
+        | Notification details
+        */
+
+        $notificationTitle = "Join Request Rejected";
+
+        $notificationMessage =
+            "Unfortunately, your request to join this group has been rejected by the administrator.";
+
+        $notificationType = "membership_rejected";
     }
 
 
     /*
     |--------------------------------------------------------------------------
-    | EVERYTHING SUCCESSFUL
+    | CREATE MEMBER NOTIFICATION
+    |--------------------------------------------------------------------------
+    */
+
+    $notificationSql = "
+        INSERT INTO notifications
+            (member_id, payout_id, title, message, type, is_read)
+        VALUES (?, NULL, ?, ?, ?, 0)
+    ";
+
+    $notificationStmt = $conn->prepare($notificationSql);
+
+    $notificationStmt->bind_param(
+        "isss",
+        $request['member_id'],
+        $notificationTitle,
+        $notificationMessage,
+        $notificationType
+    );
+
+    $notificationStmt->execute();
+    $notificationStmt->close();
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | COMMIT TRANSACTION
     |--------------------------------------------------------------------------
     */
 
     $conn->commit();
 
+    $_SESSION['success'] = (
+        $action === 'approve'
+    )
+        ? "Member successfully approved."
+        : "Join request successfully rejected.";
 
     header("Location: join_requests.php");
     exit();
 
-} catch (Exception $e) {
+
+} catch (Throwable $e) {
 
     /*
     |--------------------------------------------------------------------------
-    | SOMETHING FAILED
+    | ROLLBACK ON FAILURE
     |--------------------------------------------------------------------------
     */
 
-    $conn->rollback();
+    if ($conn->errno === 0) {
+        // No action needed here.
+    }
 
-    die("Join request processing failed: " . $e->getMessage());
+    try {
+        $conn->rollback();
+    } catch (Throwable $rollbackError) {
+        // Preserve the original error.
+    }
+
+    $_SESSION['error'] = $e->getMessage();
+
+    header("Location: join_requests.php");
+    exit();
 }
 
 ?>

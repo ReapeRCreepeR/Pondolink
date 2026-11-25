@@ -67,6 +67,7 @@ $member_sql = "
     LIMIT 1
 ";
 
+
 $member_stmt = $conn->prepare($member_sql);
 
 if (!$member_stmt) {

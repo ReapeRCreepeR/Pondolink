@@ -1,5 +1,8 @@
 
 <?php
+
+
+
 require_once __DIR__ . '/admin-auth.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/../includes/overdue-monitor.php';
@@ -105,7 +108,24 @@ $stmt->execute();
 $completedCycles = (int) $stmt->get_result()->fetch_assoc()['total'];
 $stmt->close();
 
+// GET PENDING MEMBER REQUESTS
+$stmt = $conn->prepare(
+    "SELECT COUNT(*) AS pending_members
+     FROM join_requests
+     WHERE group_id = ? AND status = 'pending'"
+);
+
+$stmt->bind_param("i", $admin_id);
+$stmt->execute();
+
+$result = $stmt->get_result();
+$pending_row = $result->fetch_assoc();
+
+$pending_members = $pending_row['pending_members'] ?? 0;
+
+$stmt->close();
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 
@@ -123,45 +143,7 @@ $stmt->close();
 <body>
 
     <div class="dashboard-container">
-
-        <!-- TOP NAVBAR -->
-        <nav class="navbar">
-
-            <div class="navbar-left">
-                <div class="logo">PondoLink</div>
-            </div>
-
-            <div class="admin-profile">
-
-                <div class="navbar-right">
-                    <div class="nameDate">
-
-                        <p>
-                            Date:
-                            <span class="date" id="currentDate1"></span>
-                        </p>
-
-                        <div class="desktop-info">
-                            <span>
-                                Name:
-                                <?= htmlspecialchars($_SESSION['admin_fullname'] ?? 'Admin') ?>
-                            </span>
-                        </div>
-
-                    </div>
-                </div>
-
-            </div>
-
-            <!-- LOGOUT -->
-            <form action="logout.php" method="post" style="display:inline;">
-                <button type="submit" class="logout-btn">
-                    Logout
-                </button>
-            </form>
-
-        </nav>
-
+        <?php include 'navbar.php'?>
 
         <button class="menu-toggle-out" onclick="toggleSidebar()">
             ☰
@@ -277,8 +259,22 @@ $stmt->close();
                             <?= $completedCycles ?>
                         </p>
                     </div>
+                    
+                    <div class="card">
+                        <h3>Pending Members</h3>
 
+                        <p class="card-value">
+                            <?= htmlspecialchars((string)$pending_members) ?>
+                        </p>
+                        
+        <a href="join_request/join_requests.php" class="pending-btn">
+            View Pending Members
+        </a>
+                      
+                    </div>
                 </section>
+
+
 
 
                 <!-- PAYOUT NOTIFICATION -->

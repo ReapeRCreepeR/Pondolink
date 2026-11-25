@@ -340,6 +340,7 @@ th {
 .admin-profile {
     margin-left: 40%;
     gap: 18px;
+    
 }
 
 .nameDate {
@@ -418,6 +419,28 @@ th {
     background: transparent;
     font-size: 22px;
     cursor: pointer;
+}
+.pending-btn {
+    display: inline-block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    margin-top: 10px;
+
+    background-color: #2563eb;
+    color: white;
+
+    text-align: center;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+
+    border-radius: 6px;
+    white-space: nowrap;
+}
+
+.pending-btn:hover {
+    background-color: #1d4ed8;
 }
 
 @keyframes payoutSlideIn {

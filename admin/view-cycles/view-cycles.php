@@ -38,14 +38,57 @@ $activeStmt->close();
 
 // GET ALL NON-ARCHIVED CYCLES
 $stmt = $conn->prepare("
-    SELECT id, name, contribution_amount, frequency,
-           start_date, total_payout, status, created_at
-    FROM cycles
-    WHERE group_id = ?
-    AND archived_at IS NULL
-    ORDER BY id DESC
-");
+    SELECT
+        cycles.id,
+        cycles.name,
+        cycles.contribution_amount,
+        cycles.frequency,
+        cycles.start_date,
+        cycles.total_payout,
+        cycles.status,
+        cycles.created_at,
 
+        EXISTS (
+            SELECT 1
+            FROM payment p
+            INNER JOIN contribution c
+                ON c.id = p.contribution_id
+            WHERE c.cycle_id = cycles.id
+        ) AS has_payments,
+
+        CASE
+            WHEN cycles.status = 'finalized'
+                OR cycles.archived_at IS NOT NULL
+                OR EXISTS (
+                    SELECT 1
+                    FROM payment p
+                    INNER JOIN contribution c
+                        ON c.id = p.contribution_id
+                    WHERE c.cycle_id = cycles.id
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM contribution c
+                    WHERE c.cycle_id = cycles.id
+                    AND c.status = 'paid'
+                )
+                OR EXISTS (
+                    SELECT 1
+                    FROM payout p
+                    WHERE p.cycle_id = cycles.id
+                    AND p.status = 'released'
+                )
+            THEN 0
+            ELSE 1
+        END AS can_delete
+
+    FROM cycles
+
+    WHERE cycles.group_id = ?
+    AND cycles.archived_at IS NULL
+
+    ORDER BY cycles.id DESC
+");
 $stmt->bind_param("i", $group_id);
 $stmt->execute();
 
@@ -382,21 +425,51 @@ function formatDate(string $date, string $frequency, bool $long = false): string
                                 <!-- CYCLE ACTIONS -->
                                 <div class="cycle-actions">
 
-                                    <a
-                                        href="edit-cycle.php?id=<?= (int) $cycle['id'] ?>"
-                                        class="edit-cycle-btn"
-                                    >
-                                        Edit Cycle
-                                    </a>
+                                    <?php if (!(bool) $cycle['has_payments']): ?>
+
+    <a
+        href="edit-cycle.php?id=<?= (int) $cycle['id'] ?>"
+        class="edit-cycle-btn"
+    >
+        Edit Cycle
+    </a>
+
+<?php else: ?>
+
+    <button
+        type="button"
+        class="edit-cycle-btn"
+        disabled
+        title="A member has already submitted a payment."
+    >
+        Editing Locked
+    </button>
+
+<?php endif; ?>
 
 
-                                    <button
-                                        type="button"
-                                        class="delete-cycle-btn"
-                                        onclick="showDeleteConfirmation(<?= (int) $cycle['id'] ?>)"
-                                    >
-                                        Delete Cycle
-                                    </button>
+                                  <?php if ((bool) $cycle['can_delete']): ?>
+
+    <button
+        type="button"
+        class="delete-cycle-btn"
+        onclick="showDeleteConfirmation(<?= (int) $cycle['id'] ?>)"
+    >
+        Delete Cycle
+    </button>
+
+<?php else: ?>
+
+    <button
+        type="button"
+        class="delete-cycle-btn"
+        disabled
+        title="This cycle cannot be deleted because it has payment or payout activity."
+    >
+        Deletion Locked
+    </button>
+
+<?php endif; ?>
 
                                 </div>
 

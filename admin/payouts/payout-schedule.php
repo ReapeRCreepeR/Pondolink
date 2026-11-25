@@ -3,13 +3,13 @@
 session_start();
 date_default_timezone_set("Asia/Manila");
 
-// Check admin authentication first
+// Check admin authentication first.
 if (!isset($_SESSION['admin_id'])) {
     header("Location: ../../homepage.php");
     exit;
 }
 
-// CSRF token
+// CSRF token.
 if (!isset($_SESSION['payout_csrf_token'])) {
     $_SESSION['payout_csrf_token'] = bin2hex(random_bytes(32));
 }
@@ -17,7 +17,12 @@ if (!isset($_SESSION['payout_csrf_token'])) {
 require_once __DIR__ . "/../db.php";
 require_once __DIR__ . "/../../includes/overdue-monitor.php";
 
-// Check overdue cycles
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
+// Use Philippine time for database comparisons.
+$conn->query("SET time_zone = '+08:00'");
+
+// Check overdue cycles.
 checkOverdueCycles($conn);
 
 $group_id = (int) $_SESSION['admin_id'];
@@ -48,6 +53,7 @@ $sql = "
         s.scheduled_date,
 
         m.fullname AS recipient_name,
+        cmp.status AS recipient_participation_status,
 
         COALESCE(cs.total_contributions, 0) AS total_contributions,
         COALESCE(cs.paid_contributions, 0) AS paid_contributions,
@@ -55,8 +61,9 @@ $sql = "
 
         CASE
             WHEN COALESCE(cs.total_contributions, 0) > 0
-            AND cs.paid_contributions = cs.total_contributions
-            AND cs.collected_amount = p.amount
+             AND COALESCE(cs.paid_contributions, 0) =
+                 COALESCE(cs.total_contributions, 0)
+             AND COALESCE(cs.collected_amount, 0) = p.amount
             THEN 1
             ELSE 0
         END AS contributions_complete
@@ -64,14 +71,19 @@ $sql = "
     FROM payout p
 
     INNER JOIN cycles c
-        ON p.cycle_id = c.id
+        ON c.id = p.cycle_id
 
     INNER JOIN cycle_slots s
-        ON p.slot_id = s.id
-        AND p.cycle_id = s.cycle_id
+        ON s.id = p.slot_id
+       AND s.cycle_id = p.cycle_id
 
     INNER JOIN member_log m
-        ON p.recipient_id = m.id
+        ON m.id = p.recipient_id
+       AND m.group_id = c.group_id
+
+    LEFT JOIN cycle_member_participation cmp
+        ON cmp.cycle_id = p.cycle_id
+       AND cmp.member_id = p.recipient_id
 
     LEFT JOIN (
         SELECT
@@ -94,39 +106,31 @@ $sql = "
             ) AS collected_amount
 
         FROM contribution
+
+        WHERE status <> 'skipped'
+
         GROUP BY cycle_id, slot_id
 
     ) cs
         ON cs.cycle_id = p.cycle_id
-        AND cs.slot_id = p.slot_id
+       AND cs.slot_id = p.slot_id
 
     WHERE c.group_id = ?
-    AND c.archived_at IS NULL
+      AND c.archived_at IS NULL
 
     ORDER BY s.scheduled_date ASC, s.slot_number ASC
 ";
 
 try {
-
     $stmt = $conn->prepare($sql);
-
-    if (!$stmt) {
-        throw new Exception($conn->error);
-    }
-
     $stmt->bind_param("i", $group_id);
-
-    if (!$stmt->execute()) {
-        throw new Exception($stmt->error);
-    }
+    $stmt->execute();
 
     $result = $stmt->get_result();
-
     $payoutRows = $result->fetch_all(MYSQLI_ASSOC);
 
-    // Check completion of every cycle
+    // Check completion of every cycle.
     foreach ($payoutRows as $row) {
-
         $cycleId = (int) $row['cycle_id'];
 
         if (!isset($cycleCompletion[$cycleId])) {
@@ -150,8 +154,10 @@ try {
     $stmt->close();
 
 } catch (Throwable $error) {
+    error_log(
+        "Payout schedule loading error: " . $error->getMessage()
+    );
 
-    error_log($error->getMessage());
     $loadError = true;
 }
 
@@ -239,6 +245,7 @@ try {
 
                             <thead>
                                 <tr>
+                                    <th>Action</th>
                                     <th>Cycle</th>
                                     <th>Slot</th>
                                     <th>Recipient</th>
@@ -247,15 +254,13 @@ try {
                                     <th>Collected</th>
                                     <th>Contributions</th>
                                     <th>Status</th>
-                                    <th>Action</th>
                                 </tr>
                             </thead>
 
                             <tbody>
 
                                 <?php
-                                // Prevent showing the archive button multiple times
-                                // for the same cycle.
+                                // Prevent duplicate archive buttons per cycle.
                                 $archiveButtonShown = [];
                                 ?>
 
@@ -272,18 +277,27 @@ try {
 
                                     $dateHasArrived = $scheduledDate <= $now;
 
-                                    $totalContributions = (int) $row['total_contributions'];
-                                    $paidContributions = (int) $row['paid_contributions'];
+                                    $totalContributions =
+                                        (int) $row['total_contributions'];
 
-                                    $collectedAmount = (float) $row['collected_amount'];
-                                    $payoutAmount = (float) $row['payout_amount'];
+                                    $paidContributions =
+                                        (int) $row['paid_contributions'];
+
+                                    $collectedAmount =
+                                        (float) $row['collected_amount'];
+
+                                    $payoutAmount =
+                                        (float) $row['payout_amount'];
+
+                                    $recipientIsActive =
+                                        $row['recipient_participation_status'] === 'active';
 
                                     $isCycleComplete =
                                         isset($cycleCompletion[$cycleId]) &&
                                         $cycleCompletion[$cycleId]['complete'] === true &&
                                         $cycleCompletion[$cycleId]['payout_count'] > 0;
 
-                                    // Determine payout status
+                                    // Determine payout status.
                                     if ($row['payout_status'] === 'released') {
 
                                         $status = "Released";
@@ -292,6 +306,11 @@ try {
                                     } elseif ((int) $row['is_paused'] === 1) {
 
                                         $status = "Cycle Paused";
+                                        $statusClass = "status-paused";
+
+                                    } elseif (!$recipientIsActive) {
+
+                                        $status = "Recipient Suspended";
                                         $statusClass = "status-paused";
 
                                     } elseif (!$dateHasArrived) {
@@ -315,46 +334,9 @@ try {
 
                                     <tr>
 
+                                        <!-- ACTION -->
                                         <td>
-                                            <?= htmlspecialchars($row['cycle_name'], ENT_QUOTES, 'UTF-8') ?>
-                                        </td>
-
-                                        <td>
-                                            Slot <?= (int) $row['slot_number'] ?>
-                                        </td>
-
-                                        <td>
-                                            <?= htmlspecialchars($row['recipient_name'], ENT_QUOTES, 'UTF-8') ?>
-                                        </td>
-
-                                        <td>
-                                            <?= $scheduledDate->format("M d, Y - g:i A") ?>
-                                        </td>
-
-                                        <td>
-                                            ₱<?= number_format($payoutAmount, 2) ?>
-                                        </td>
-
-                                        <td>
-                                            ₱<?= number_format($collectedAmount, 2) ?>
-                                            /
-                                            ₱<?= number_format($payoutAmount, 2) ?>
-                                        </td>
-
-                                        <td>
-                                            <?= $paidContributions ?>
-                                            /
-                                            <?= $totalContributions ?>
-                                        </td>
-
-                                        <td>
-                                            <span class="payout-status <?= htmlspecialchars($statusClass, ENT_QUOTES, 'UTF-8') ?>">
-                                                <?= htmlspecialchars($status, ENT_QUOTES, 'UTF-8') ?>
-                                            </span>
-                                        </td>
-
-                                        <td>
-
+                                          
                                             <?php if ($isCycleComplete): ?>
 
                                                 <?php if (empty($archiveButtonShown[$cycleId])): ?>
@@ -403,6 +385,7 @@ try {
                                             <?php elseif (
                                                 $row['payout_status'] === 'pending' &&
                                                 (int) $row['is_paused'] === 0 &&
+                                                $recipientIsActive &&
                                                 $dateHasArrived &&
                                                 (int) $row['contributions_complete'] === 1
                                             ): ?>
@@ -423,6 +406,70 @@ try {
                                                 <span>Not Available</span>
 
                                             <?php endif; ?>
+
+                                        </td>
+
+                                        <!-- CYCLE -->
+                                        <td>
+                                            <?= htmlspecialchars(
+                                                $row['cycle_name'],
+                                                ENT_QUOTES,
+                                                'UTF-8'
+                                            ) ?>
+                                        </td>
+
+                                        <!-- SLOT -->
+                                        <td>
+                                            Slot <?= (int) $row['slot_number'] ?>
+                                        </td>
+
+                                        <!-- RECIPIENT -->
+                                        <td>
+                                            <?= htmlspecialchars(
+                                                $row['recipient_name'],
+                                                ENT_QUOTES,
+                                                'UTF-8'
+                                            ) ?>
+                                        </td>
+
+                                        <!-- SCHEDULED DATE -->
+                                        <td>
+                                            <?= $scheduledDate->format("M d, Y - g:i A") ?>
+                                        </td>
+
+                                        <!-- PAYOUT AMOUNT -->
+                                        <td>
+                                            ₱<?= number_format($payoutAmount, 2) ?>
+                                        </td>
+
+                                        <!-- COLLECTED -->
+                                        <td>
+                                            ₱<?= number_format($collectedAmount, 2) ?>
+                                            /
+                                            ₱<?= number_format($payoutAmount, 2) ?>
+                                        </td>
+
+                                        <!-- CONTRIBUTIONS -->
+                                        <td>
+                                            <?= $paidContributions ?>
+                                            /
+                                            <?= $totalContributions ?>
+                                        </td>
+
+                                        <!-- STATUS -->
+                                        <td>
+
+                                            <span class="payout-status <?= htmlspecialchars(
+                                                $statusClass,
+                                                ENT_QUOTES,
+                                                'UTF-8'
+                                            ) ?>">
+                                                <?= htmlspecialchars(
+                                                    $status,
+                                                    ENT_QUOTES,
+                                                    'UTF-8'
+                                                ) ?>
+                                            </span>
 
                                         </td>
 

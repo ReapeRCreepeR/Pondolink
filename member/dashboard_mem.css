@@ -32,16 +32,15 @@ body {
     display: flex;
     gap: 20px;
     align-items: center;
-    margin-left: 52%;
+    margin-left: 35%;
 }
 
 .nav-btn,
-.logout-btn {
+.logout-btn{
     background: none;
     border: none;
     cursor: pointer;
     font-size: 18px;
-    padding: 5px 10px;
 }
 
 .logout-btn {
@@ -108,6 +107,13 @@ body {
 
 .card {
     background: white;
+    padding: 20px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    text-align: center;
+}
+.card-reminder{
+        background: white;
     padding: 20px;
     border-radius: 8px;
     box-shadow: 0 2px 8px rgba(0,0,0,0.1);
@@ -383,12 +389,17 @@ th {
 }
 
 .payday-icon {
-    font-size: 55px;
-    margin-bottom: 15px;
+    width: 65px;
+    height: 65px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 32px;
+    margin: 0 auto 15px;
 }
 
 .payday-popup h2 {
-    color: #166534;
     font-size: 25px;
     margin: 0 0 12px;
 }
@@ -405,7 +416,6 @@ th {
     padding: 13px;
     border: none;
     border-radius: 9px;
-    background: #16a34a;
     color: #ffffff;
     font-size: 16px;
     font-weight: 600;
@@ -413,8 +423,175 @@ th {
     transition: background 0.2s ease;
 }
 
-.payday-button:hover {
+/* APPROVED - GREEN */
+
+.payday-popup.approved {
+    border-top: 6px solid #16a34a;
+}
+
+.payday-popup.approved .payday-icon {
+    background: #16a34a;
+}
+
+.payday-popup.approved h2 {
+    color: #166534;
+}
+
+.payday-popup.approved .payday-button {
+    background: #16a34a;
+}
+
+.payday-popup.approved .payday-button:hover {
     background: #15803d;
+}
+
+/* REJECTED - RED */
+
+.payday-popup.rejected {
+    border-top: 6px solid #dc2626;
+}
+
+.payday-popup.rejected .payday-icon {
+    background: #fee2e2;
+}
+
+.payday-popup.rejected h2 {
+    color: #b91c1c;
+}
+
+.payday-popup.rejected .payday-button {
+    background: #dc2626;
+}
+
+.payday-popup.rejected .payday-button:hover {
+    background: #b91c1c;
+}
+.reminder-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-left: 5px solid #dc2626;
+    border-radius: 12px;
+    padding: 22px;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.04);
+}
+
+.reminder-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.reminder-card-header h3 {
+    font-size: 17px;
+    margin: 0;
+}
+
+.payment-status.unpaid {
+    background: #fee2e2;
+    color: #b91c1c;
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.slot-label {
+    color: #777;
+    font-size: 13px;
+    margin-top: 15px;
+}
+
+.reminder-amount {
+    font-size: 26px;
+    margin: 8px 0;
+    color: #222;
+}
+
+.reminder-date {
+    color: #666;
+    font-size: 13px;
+}
+
+.cycle-status.paused {
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 9px;
+    padding: 13px;
+    margin-top: 16px;
+    color: #9a3412;
+}
+
+.cycle-status p {
+    font-size: 13px;
+    margin: 7px 0 0;
+    line-height: 1.5;
+}
+
+.unpaid-message {
+    color: #b91c1c;
+    font-size: 12px;
+    font-weight: 600;
+    margin-top: 15px;
+}
+.payment-status.pending {
+    background-color: #DBEAFE;
+    color: #1D4ED8;
+    border: 1px solid #93C5FD;
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.pending-message {
+    color: #1D4ED8;
+    background-color: #EFF6FF;
+    border-left: 4px solid #3B82F6;
+    padding: 10px 12px;
+    border-radius: 5px;
+    font-size: 13px;
+}
+
+.payment-status.overdue {
+    background-color: #FEE2E2;
+    color: #B91C1C;
+    border: 1px solid #FCA5A5;
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.unpaid-message {
+    color: #B91C1C;
+    background-color: #FEF2F2;
+    border-left: 4px solid #EF4444;
+    padding: 10px 12px;
+    border-radius: 5px;
+    font-size: 13px;
+}
+.contribution-btn {
+    display: inline-block;
+    padding: 12px 24px;
+    background: #2563eb;
+    color: #ffffff;
+    text-decoration: none;
+    font-size: 15px;
+    font-weight: 600;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.contribution-btn:hover {
+    background: #1d4ed8;
+    transform: translateY(-2px);
+}
+
+.contribution-btn:active {
+    transform: translateY(0);
 }
 
 @keyframes paydayAppear {
@@ -536,7 +713,7 @@ th {
     .content {
         padding: 20px;
     }
-
+    
     .navbar {
         padding: 12px 18px;
     }
@@ -632,7 +809,7 @@ th {
 
 /*---------------------------------------------1024------------------------------------------------------*/
 
-@media (min-width: 769px) {
+@media (min-width: 769px) and (max-width: 2056px) {
 
     .menu-toggle-in,
     .menu-toggle-out {
@@ -643,7 +820,7 @@ th {
         transform: translateX(0);
     }
 
-    .summary-cards {
+    .summary-cards, .card-reminder{
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
         gap: 20px;
@@ -654,11 +831,12 @@ th {
     .admin-profile {
         margin-left: 40%;
         display: flex;
+        padding-right: 90px;
     }
 
     .nameDate {
         display: flex;
-        margin-left: -110%;
+        margin-left: -100%;
         gap: 13px;
         font-size: 15px;
         font-weight: bolder;

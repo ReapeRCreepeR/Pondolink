@@ -263,6 +263,7 @@
             cursor: pointer;
             margin-top: 10px;
         }
+            
 
         @media (max-width: 850px) {
             .contribution-list {
@@ -280,9 +281,6 @@
         }
 
         @media (max-width: 550px) {
-            body {
-                padding: 18px;
-            }
 
             .contribution-list {
                 grid-template-columns: 1fr;
@@ -295,5 +293,6 @@
             .cycle-card {
                 padding: 18px;
             }
+        
         }
     

@@ -1,9 +1,13 @@
 <?php
-session_start();
 
 require_once __DIR__ . '/paluwagan.php';
 require_once __DIR__ . '/includes/rate_limit.php';
 require_once __DIR__ . '/includes/redirect_helper.php';
+require_once __DIR__ . '/includes/mail-config.php';
+
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
@@ -91,315 +95,704 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!validCsrfToken()) {
         $error = 'Your session expired or the form was invalid. Please refresh and try again.';
-    } elseif ($formType === 'admin_signup') {
 
-        $org_name = trim($_POST['org_name'] ?? '');
-        $org_type = trim($_POST['org_type'] ?? '');
-        $date_est = trim($_POST['date_est'] ?? '');
-        $adm_fname = trim($_POST['adm_fname'] ?? '');
-        $adm_bday = trim($_POST['adm_bday'] ?? '');
-        $adm_role = trim($_POST['adm_role'] ?? '');
-        $adm_email = trim($_POST['adm_email'] ?? '');
-        $adm_num = trim($_POST['adm_num'] ?? '');
-        $adm_alt = trim($_POST['adm_alt'] ?? '');
-        $adm_country = trim($_POST['adm_country'] ?? '');
-        $adm_province = trim($_POST['adm_province'] ?? '');
-        $adm_city = trim($_POST['adm_city'] ?? '');
-        $adm_brgy = trim($_POST['adm_brgy'] ?? '');
-        $adm_usern = trim($_POST['adm_usern'] ?? '');
-        $adm_pass = $_POST['adm_pass'] ?? '';
-        $confirm_pass = $_POST['confirm_pass'] ?? '';
-        $id_type = trim($_POST['id_type'] ?? '');
+} elseif ($formType === 'admin_signup') {
 
-        $acceptedTerms = ($_POST['accept_terms'] ?? '') === '1';
-        $termsRead = ($_POST['terms_read'] ?? '') === '1';
-        $privacyRead = ($_POST['privacy_read'] ?? '') === '1';
+    $org_name = trim($_POST['org_name'] ?? '');
+    $org_type = trim($_POST['org_type'] ?? '');
+    $date_est = trim($_POST['date_est'] ?? '');
+    $adm_fname = trim($_POST['adm_fname'] ?? '');
+    $adm_bday = trim($_POST['adm_bday'] ?? '');
+    $adm_role = trim($_POST['adm_role'] ?? '');
+    $adm_email = trim($_POST['adm_email'] ?? '');
+    $adm_num = trim($_POST['adm_num'] ?? '');
+    $adm_alt = trim($_POST['adm_alt'] ?? '');
+    $adm_country = trim($_POST['adm_country'] ?? '');
+    $adm_province = trim($_POST['adm_province'] ?? '');
+    $adm_city = trim($_POST['adm_city'] ?? '');
+    $adm_brgy = trim($_POST['adm_brgy'] ?? '');
+    $adm_usern = trim($_POST['adm_usern'] ?? '');
+    $adm_pass = $_POST['adm_pass'] ?? '';
+    $confirm_pass = $_POST['confirm_pass'] ?? '';
+    $id_type = trim($_POST['id_type'] ?? '');
 
-        $id_document = $_FILES['id_document'] ?? null;
+    $acceptedTerms = ($_POST['accept_terms'] ?? '') === '1';
+    $termsRead = ($_POST['terms_read'] ?? '') === '1';
+    $privacyRead = ($_POST['privacy_read'] ?? '') === '1';
 
-        if (
-            $org_name === '' || $org_type === '' || $adm_fname === '' ||
-            $adm_email === '' || $adm_usern === '' || $adm_pass === '' ||
-            $confirm_pass === '' || $id_type === ''
-        ) {
-            $error = 'Please fill in all required fields.';
-        } elseif (!filter_var($adm_email, FILTER_VALIDATE_EMAIL)) {
-            $error = 'Please enter a valid email address.';
-        } elseif (!$acceptedTerms || !$termsRead || !$privacyRead) {
-            $error = 'Please read both policies and accept the agreement before registering.';
-        } elseif ($adm_pass !== $confirm_pass) {
-            $error = 'Passwords do not match.';
-        } elseif (strlen($adm_pass) < 6) {
-            $error = 'Password must be at least 6 characters long.';
-        } elseif (!$id_document || $id_document['error'] !== UPLOAD_ERR_OK) {
-            $error = 'Please upload a valid government-issued ID.';
-        } elseif ($id_document['size'] > 5 * 1024 * 1024) {
-            $error = 'The ID image must not exceed 5 MB.';
-        } elseif (!is_uploaded_file($id_document['tmp_name'])) {
-            $error = 'The uploaded ID file is invalid.';
+    $id_document = $_FILES['id_document'] ?? null;
+
+    if (
+        $org_name === '' || $org_type === '' || $adm_fname === '' ||
+        $adm_email === '' || $adm_usern === '' || $adm_pass === '' ||
+        $confirm_pass === '' || $id_type === ''
+    ) {
+        $error = 'Please fill in all required fields.';
+    } elseif (!filter_var($adm_email, FILTER_VALIDATE_EMAIL)) {
+        $error = 'Please enter a valid email address.';
+    } elseif (!$acceptedTerms || !$termsRead || !$privacyRead) {
+        $error = 'Please read both policies and accept the agreement before registering.';
+    } elseif ($adm_pass !== $confirm_pass) {
+        $error = 'Passwords do not match.';
+    } elseif (strlen($adm_pass) < 6) {
+        $error = 'Password must be at least 6 characters long.';
+    } elseif (!$id_document || $id_document['error'] !== UPLOAD_ERR_OK) {
+        $error = 'Please upload a valid government-issued ID.';
+    } elseif ($id_document['size'] > 5 * 1024 * 1024) {
+        $error = 'The ID image must not exceed 5 MB.';
+    } elseif (!is_uploaded_file($id_document['tmp_name'])) {
+        $error = 'The uploaded ID file is invalid.';
+    } else {
+
+        $conn = connectDatabase();
+
+        if (!$conn) {
+            $error = 'Database connection failed. Please try again.';
         } else {
-            $conn = connectDatabase();
 
-            if (!$conn) {
-                $error = 'Database connection failed. Please try again.';
-            } else {
-                $uploadedPath = null;
+            $uploadedPath = null;
+            $pendingId = null;
 
-                try {
-                    $check = $conn->prepare(
-                        "SELECT id FROM admin_log
-                         WHERE adm_usern = ? OR adm_email = ?
-                         UNION ALL
-                         SELECT id FROM admin_verifications
-                         WHERE (adm_usern = ? OR adm_email = ?)
-                           AND verification_status <> 'rejected'
-                         LIMIT 1"
-                    );
+            try {
 
-                    $check->bind_param(
-                        'ssss',
-                        $adm_usern,
-                        $adm_email,
-                        $adm_usern,
-                        $adm_email
-                    );
+                // Remove expired pending registrations.
+                $expired = $conn->query(
+                    "SELECT id_document
+                     FROM admin_signup_pending
+                     WHERE verification_expires_at < NOW()"
+                );
 
-                    $check->execute();
-                    $exists = $check->get_result()->num_rows > 0;
-                    $check->close();
+                $expiredFiles = [];
 
-                    if ($exists) {
-                        $error = 'That admin username or email is already registered or awaiting approval.';
-                    } else {
-                        $finfo = new finfo(FILEINFO_MIME_TYPE);
-                        $mime = $finfo->file($id_document['tmp_name']);
+                while ($row = $expired->fetch_assoc()) {
+                    $expiredFiles[] = $row['id_document'];
+                }
 
-                        $allowedMime = [
-                            'image/jpeg' => 'jpg',
-                            'image/png' => 'png'
-                        ];
+                $expired->free();
 
-                        if (!isset($allowedMime[$mime])) {
-                            $error = 'Only genuine JPG, JPEG, and PNG image files are allowed.';
-                        } else {
-                            $uploadDir = __DIR__ . '/uploads/admin_ids/';
+                $conn->query(
+                    "DELETE FROM admin_signup_pending
+                     WHERE verification_expires_at < NOW()"
+                );
 
-                            if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true)) {
-                                throw new RuntimeException('Could not create the ID upload folder.');
-                            }
+                // Remove expired ID uploads.
+                foreach ($expiredFiles as $oldFile) {
+                    if (
+                        strpos($oldFile, 'uploads/admin_ids/') === 0 &&
+                        basename($oldFile) === substr($oldFile, strlen('uploads/admin_ids/'))
+                    ) {
+                        $oldPath = __DIR__ . '/' . $oldFile;
 
-                            $fileName = 'pending_' . bin2hex(random_bytes(16)) . '.' . $allowedMime[$mime];
-                            $uploadedPath = 'uploads/admin_ids/' . $fileName;
-                            $fullPath = __DIR__ . '/' . $uploadedPath;
-
-                            if (!move_uploaded_file($id_document['tmp_name'], $fullPath)) {
-                                throw new RuntimeException('The ID image could not be uploaded.');
-                            }
-
-                            $hashedPass = password_hash($adm_pass, PASSWORD_DEFAULT);
-
-                            $conn->begin_transaction();
-
-                            $insert = $conn->prepare(
-                                "INSERT INTO admin_verifications
-                                (org_name, org_type, date_est, adm_fname, adm_bday,
-                                 adm_role, adm_email, adm_num, adm_alt, adm_country,
-                                 adm_province, adm_city, adm_brgy, adm_usern, adm_pass,
-                                 admin_id, id_type, id_document, verification_status)
-                                 VALUES (?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, ?, ?,
-                                         ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'pending')"
-                            );
-
-                            $insert->bind_param(
-                                'sssssssssssssssss',
-                                $org_name,
-                                $org_type,
-                                $date_est,
-                                $adm_fname,
-                                $adm_bday,
-                                $adm_role,
-                                $adm_email,
-                                $adm_num,
-                                $adm_alt,
-                                $adm_country,
-                                $adm_province,
-                                $adm_city,
-                                $adm_brgy,
-                                $adm_usern,
-                                $hashedPass,
-                                $id_type,
-                                $uploadedPath
-                            );
-
-                            $insert->execute();
-                            $verificationId = (int)$conn->insert_id;
-                            $insert->close();
-
-                            saveTermsAcceptance(
-                                $conn,
-                                'admin',
-                                null,
-                                null,
-                                $verificationId,
-                                $terms_version,
-                                $privacy_version
-                            );
-
-                            $conn->commit();
-                            $conn->close();
-
-                            header('Location: homepage.php?signup=pending');
-                            exit;
+                        if (is_file($oldPath)) {
+                            unlink($oldPath);
                         }
-                    }
-                } catch (Throwable $e) {
-                    try {
-                        $conn->rollback();
-                    } catch (Throwable $ignored) {
-                    }
-
-                    if ($uploadedPath !== null) {
-                        $fullPath = __DIR__ . '/' . $uploadedPath;
-                        if (is_file($fullPath)) {
-                            unlink($fullPath);
-                        }
-                    }
-
-                    error_log('Admin signup error: ' . $e->getMessage());
-
-                    if ($error === '') {
-                        $error = 'Admin registration could not be completed. Please try again.';
                     }
                 }
 
-                $conn->close();
-            }
-        }
+                // Check usernames and emails across both account types.
+                $check = $conn->prepare(
+                    "SELECT 1 FROM admin_log
+                     WHERE adm_usern = ? OR adm_email = ?
 
-    } elseif ($formType === 'member_signup') {
+                     UNION ALL
 
-        $fullname = trim($_POST['fullname'] ?? '');
-        $email = trim($_POST['email'] ?? '');
-        $username = trim($_POST['username'] ?? '');
-        $mobile = trim($_POST['mobile'] ?? '');
-        $password = $_POST['password'] ?? '';
-        $confirm = $_POST['confirm_password'] ?? '';
+                     SELECT 1 FROM admin_verifications
+                     WHERE (adm_usern = ? OR adm_email = ?)
+                       AND verification_status <> 'rejected'
 
-        $acceptedTerms = ($_POST['accept_terms'] ?? '') === '1';
-        $termsRead = ($_POST['terms_read'] ?? '') === '1';
-        $privacyRead = ($_POST['privacy_read'] ?? '') === '1';
+                     UNION ALL
 
-        if (
-            $fullname === '' || $email === '' || $username === '' ||
-            $mobile === '' || $password === '' || $confirm === ''
-        ) {
-            $error = 'Please fill in all required fields.';
-        } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $error = 'Please enter a valid email address.';
-        } elseif (!$acceptedTerms || !$termsRead || !$privacyRead) {
-            $error = 'Please read both policies and accept the agreement before registering.';
-        } elseif ($password !== $confirm) {
-            $error = 'Passwords do not match.';
-        } elseif (strlen($password) < 6) {
-            $error = 'Password must be at least 6 characters long.';
-        } else {
-            $conn = connectDatabase();
+                     SELECT 1 FROM admin_signup_pending
+                     WHERE adm_usern = ? OR adm_email = ?
 
-            if (!$conn) {
-                $error = 'Database connection failed. Please try again.';
-            } else {
-                try {
-                    $conn->begin_transaction();
+                     UNION ALL
 
-                    $check = $conn->prepare(
-                        "SELECT username, email FROM member_log
-                         WHERE username = ? OR email = ?"
-                    );
+                     SELECT 1 FROM member_log
+                     WHERE username = ? OR email = ?
 
-                    $check->bind_param('ss', $username, $email);
-                    $check->execute();
-                    $result = $check->get_result();
+                     UNION ALL
 
-                    $usernameExists = false;
-                    $emailExists = false;
+                     SELECT 1 FROM member_signup_pending
+                     WHERE username = ? OR email = ?
 
-                    while ($row = $result->fetch_assoc()) {
-                        if (strcasecmp($row['username'], $username) === 0) {
-                            $usernameExists = true;
-                        }
+                     LIMIT 1"
+                );
 
-                        if (strcasecmp($row['email'], $email) === 0) {
-                            $emailExists = true;
-                        }
-                    }
+                $check->bind_param(
+                    'ssssssssss',
+                    $adm_usern,
+                    $adm_email,
+                    $adm_usern,
+                    $adm_email,
+                    $adm_usern,
+                    $adm_email,
+                    $adm_usern,
+                    $adm_email,
+                    $adm_usern,
+                    $adm_email
+                );
 
-                    $check->close();
+                $check->execute();
 
-                    if ($usernameExists && $emailExists) {
-                        $error = 'Both username and email are already registered.';
-                    } elseif ($usernameExists) {
-                        $error = 'Username already exists. Please choose another.';
-                    } elseif ($emailExists) {
-                        $error = 'Email already exists. Please use another email.';
+                $exists = $check->get_result()->num_rows > 0;
+
+                $check->close();
+
+                if ($exists) {
+
+                    $error = 'That username or email is already registered or awaiting verification or approval.';
+
+                } else {
+
+                    // Validate the actual uploaded file type.
+                    $finfo = new finfo(FILEINFO_MIME_TYPE);
+                    $mime = $finfo->file($id_document['tmp_name']);
+
+                    $allowedMime = [
+                        'image/jpeg' => 'jpg',
+                        'image/png' => 'png'
+                    ];
+
+                    if (!isset($allowedMime[$mime])) {
+
+                        $error = 'Only genuine JPG, JPEG, and PNG image files are allowed.';
+
                     } else {
-                        $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+
+                        $uploadDir = __DIR__ . '/uploads/admin_ids/';
+
+                        if (
+                            !is_dir($uploadDir) &&
+                            !mkdir($uploadDir, 0755, true)
+                        ) {
+                            throw new RuntimeException(
+                                'Could not create the ID upload folder.'
+                            );
+                        }
+
+                        $fileName = 'pending_' .
+                            bin2hex(random_bytes(16)) .
+                            '.' . $allowedMime[$mime];
+
+                        $uploadedPath = 'uploads/admin_ids/' . $fileName;
+
+                        $fullPath = __DIR__ . '/' . $uploadedPath;
+
+                        if (!move_uploaded_file(
+                            $id_document['tmp_name'],
+                            $fullPath
+                        )) {
+                            throw new RuntimeException(
+                                'The ID image could not be uploaded.'
+                            );
+                        }
+
+                        $hashedPass = password_hash(
+                            $adm_pass,
+                            PASSWORD_DEFAULT
+                        );
+
+                        // Generate secure email verification token.
+                        $verificationToken = bin2hex(random_bytes(32));
+
+                        $verificationTokenHash = hash(
+                            'sha256',
+                            $verificationToken
+                        );
+
+                        $verificationExpires = date(
+                            'Y-m-d H:i:s',
+                            time() + 1800
+                        );
+
+                        // Store admin information temporarily.
+                        $conn->begin_transaction();
 
                         $insert = $conn->prepare(
-                            "INSERT INTO member_log (fullname, email, mobile, username, password)
-                             VALUES (?, ?, ?, ?, ?)"
+                            "INSERT INTO admin_signup_pending
+                            (
+                                org_name,
+                                org_type,
+                                date_est,
+                                adm_fname,
+                                adm_bday,
+                                adm_role,
+                                adm_email,
+                                adm_num,
+                                adm_alt,
+                                adm_country,
+                                adm_province,
+                                adm_city,
+                                adm_brgy,
+                                adm_usern,
+                                adm_pass,
+                                id_type,
+                                id_document,
+                                verification_token_hash,
+                                verification_expires_at,
+                                terms_version,
+                                privacy_version
+                            )
+                            VALUES (
+                                ?, ?,
+                                NULLIF(?, ''),
+                                ?,
+                                NULLIF(?, ''),
+                                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                            )"
                         );
 
                         $insert->bind_param(
-                            'sssss',
-                            $fullname,
-                            $email,
-                            $mobile,
-                            $username,
-                            $hashedPassword
-                        );
-
-                        $insert->execute();
-                        $memberId = (int)$conn->insert_id;
-                        $insert->close();
-
-                        saveTermsAcceptance(
-                            $conn,
-                            'member',
-                            $memberId,
-                            null,
-                            null,
+                            'sssssssssssssssssssss',
+                            $org_name,
+                            $org_type,
+                            $date_est,
+                            $adm_fname,
+                            $adm_bday,
+                            $adm_role,
+                            $adm_email,
+                            $adm_num,
+                            $adm_alt,
+                            $adm_country,
+                            $adm_province,
+                            $adm_city,
+                            $adm_brgy,
+                            $adm_usern,
+                            $hashedPass,
+                            $id_type,
+                            $uploadedPath,
+                            $verificationTokenHash,
+                            $verificationExpires,
                             $terms_version,
                             $privacy_version
                         );
 
+                        $insert->execute();
+
+                        $pendingId = (int)$conn->insert_id;
+
+                        $insert->close();
+
                         $conn->commit();
-                        $conn->close();
 
-                        header('Location: homepage.php?signup=success');
-                        exit;
-                    }
+                        // Build admin activation URL.
+                        $protocol = (
+                            !empty($_SERVER['HTTPS']) &&
+                            $_SERVER['HTTPS'] !== 'off'
+                        ) ? 'https://' : 'http://';
 
-                    if ($error !== '') {
-                        $conn->rollback();
-                    }
-                } catch (Throwable $e) {
-                    try {
-                        $conn->rollback();
-                    } catch (Throwable $ignored) {
-                    }
+                        $baseUrl = $protocol .
+                            $_SERVER['HTTP_HOST'] .
+                            rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
 
-                    error_log('Member signup error: ' . $e->getMessage());
+                        $activationLink = $baseUrl .
+                            '/verify-admin/verify-admin-email.php?token=' .
+                            urlencode($verificationToken);
 
-                    if ($error === '') {
-                        $error = 'Registration failed. Please try again.';
+                        // Send activation email.
+                        try {
+
+                            $mail = createPondoLinkMailer();
+
+                            $safeName = htmlspecialchars(
+                                $adm_fname,
+                                ENT_QUOTES,
+                                'UTF-8'
+                            );
+
+                            $safeLink = htmlspecialchars(
+                                $activationLink,
+                                ENT_QUOTES,
+                                'UTF-8'
+                            );
+
+                            $mail->addAddress($adm_email, $adm_fname);
+                            $mail->isHTML(true);
+
+                            $mail->Subject =
+                                'Activate Your PondoLink Admin Application';
+
+                            $mail->Body = "
+                                <h2>Welcome to PondoLink!</h2>
+
+                                <p>Hello {$safeName},</p>
+
+                                <p>
+                                    Thank you for registering as a
+                                    PondoLink administrator.
+                                </p>
+
+                                <p>
+                                    Before your application can be reviewed
+                                    by our Super Admin, please verify your
+                                    email address.
+                                </p>
+
+                                    <p>
+                                        <a href='{$safeLink}'
+                                        style='display:inline-block;
+                                        padding:12px 20px;
+                                        background-color:#2563eb;
+                                        color:#ffffff;
+                                        text-decoration:none;
+                                        border-radius:6px;'>
+                                        Activate My Email
+                                        </a>
+                                    </p>
+
+                                <p>
+                                    This activation link expires in 30 minutes.
+                                </p>
+
+                                <p>
+                                    Email activation does not mean your
+                                    administrator application has been approved.
+                                </p>
+
+                                <p>
+                                    Thank you,<br>
+                                    PondoLink Team
+                                </p>
+                            ";
+
+                            $mail->AltBody =
+                                "Hello {$adm_fname},\n\n" .
+                                "Verify your PondoLink admin application using:\n" .
+                                $activationLink .
+                                "\n\nThis link expires in 30 minutes.\n\n" .
+                                "Your application will be reviewed after email verification.";
+
+                            $mail->send();
+
+                            $conn->close();
+
+                            header(
+                                'Location: homepage.php?signup=activation_sent'
+                            );
+                            exit;
+
+                        } catch (Throwable $mailError) {
+
+                            error_log(
+                                'Admin activation email error: ' .
+                                $mailError->getMessage()
+                            );
+
+                            // Delete temporary registration if email fails.
+                            $delete = $conn->prepare(
+                                "DELETE FROM admin_signup_pending
+                                 WHERE id = ?"
+                            );
+
+                            $delete->bind_param('i', $pendingId);
+                            $delete->execute();
+                            $delete->close();
+
+                            if ($uploadedPath !== null) {
+                                $failedPath = __DIR__ . '/' . $uploadedPath;
+
+                                if (is_file($failedPath)) {
+                                    unlink($failedPath);
+                                }
+                            }
+
+                            $uploadedPath = null;
+
+                            $error = 'We could not send your activation email. Please try registering again.';
+                        }
                     }
                 }
 
-                $conn->close();
-            }
-        }
+            } catch (Throwable $e) {
 
-    } elseif ($formType === 'admin_login') {
+                try {
+                    $conn->rollback();
+                } catch (Throwable $ignored) {
+                }
+
+                if ($uploadedPath !== null) {
+                    $failedPath = __DIR__ . '/' . $uploadedPath;
+
+                    if (is_file($failedPath)) {
+                        unlink($failedPath);
+                    }
+                }
+
+                error_log(
+                    'Admin signup error: ' . $e->getMessage()
+                );
+
+                if ($error === '') {
+                    $error = 'Admin registration could not be completed. Please try again.';
+                }
+            }
+
+            $conn->close();
+        }
+    }
+} elseif ($formType === 'member_signup') {
+
+    $fullname = trim($_POST['fullname'] ?? '');
+    $email = trim($_POST['email'] ?? '');
+    $username = trim($_POST['username'] ?? '');
+    $mobile = trim($_POST['mobile'] ?? '');
+    $password = $_POST['password'] ?? '';
+    $confirm = $_POST['confirm_password'] ?? '';
+
+    $acceptedTerms = ($_POST['accept_terms'] ?? '') === '1';
+    $termsRead = ($_POST['terms_read'] ?? '') === '1';
+    $privacyRead = ($_POST['privacy_read'] ?? '') === '1';
+
+ if (
+    $fullname === '' || $email === '' || $username === '' ||
+    $mobile === '' || $password === '' || $confirm === ''
+) {
+    $error = 'Please fill in all required fields.';
+
+} elseif (
+    !filter_var($email, FILTER_VALIDATE_EMAIL) ||
+    !preg_match('/^[a-z0-9._%+-]+@gmail\.com$/i', $email)
+) {
+    $error = 'Please enter a valid Gmail address (@gmail.com only).';
+
+} elseif (!$acceptedTerms || !$termsRead || !$privacyRead) {
+    $error = 'Please read both policies and accept the agreement before registering.';
+
+} elseif ($password !== $confirm) {
+    $error = 'Passwords do not match.';
+
+} elseif (strlen($password) < 6) {
+    $error = 'Password must be at least 6 characters long.';
+
+} else {
+
+        $conn = connectDatabase();
+
+        if (!$conn) {
+            $error = 'Database connection failed. Please try again.';
+        } else {
+
+            try {
+
+                // Remove expired pending registrations.
+                $cleanup = $conn->prepare(
+                    "DELETE FROM member_signup_pending
+                     WHERE verification_expires_at < NOW()"
+                );
+                $cleanup->execute();
+                $cleanup->close();
+
+                // Check existing permanent accounts.
+                $check = $conn->prepare(
+                    "SELECT username, email
+                     FROM member_log
+                     WHERE username = ? OR email = ?"
+                );
+
+                $check->bind_param('ss', $username, $email);
+                $check->execute();
+                $result = $check->get_result();
+
+                $usernameExists = false;
+                $emailExists = false;
+
+                while ($row = $result->fetch_assoc()) {
+                    if (strcasecmp($row['username'], $username) === 0) {
+                        $usernameExists = true;
+                    }
+
+                    if (strcasecmp($row['email'], $email) === 0) {
+                        $emailExists = true;
+                    }
+                }
+
+                $check->close();
+
+                // Check pending registrations.
+                $pendingCheck = $conn->prepare(
+                    "SELECT username, email
+                     FROM member_signup_pending
+                     WHERE username = ? OR email = ?"
+                );
+
+                $pendingCheck->bind_param('ss', $username, $email);
+                $pendingCheck->execute();
+                $pendingResult = $pendingCheck->get_result();
+
+                $pendingExists = false;
+
+                while ($row = $pendingResult->fetch_assoc()) {
+                    if (
+                        strcasecmp($row['username'], $username) === 0 ||
+                        strcasecmp($row['email'], $email) === 0
+                    ) {
+                        $pendingExists = true;
+                    }
+                }
+
+                $pendingCheck->close();
+
+                if ($usernameExists && $emailExists) {
+                    $error = 'Both username and email are already registered.';
+                } elseif ($usernameExists) {
+                    $error = 'Username already exists. Please choose another.';
+                } elseif ($emailExists) {
+                    $error = 'Email already exists. Please use another email.';
+                } elseif ($pendingExists) {
+                    $error = 'A registration using this username or email is already awaiting activation. Please check your email.';
+                } else {
+
+                    $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+
+                    // Generate a secure email verification token.
+                    $verificationToken = bin2hex(random_bytes(32));
+                    $verificationTokenHash = hash('sha256', $verificationToken);
+                    $verificationExpires = date(
+                        'Y-m-d H:i:s',
+                        time() + 1800
+                    );
+
+                    // Store registration temporarily.
+                    $insert = $conn->prepare(
+                        "INSERT INTO member_signup_pending
+                        (
+                            fullname,
+                            email,
+                            mobile,
+                            username,
+                            password,
+                            verification_token_hash,
+                            verification_expires_at,
+                            terms_version,
+                            privacy_version
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    );
+
+                    $insert->bind_param(
+                        'sssssssss',
+                        $fullname,
+                        $email,
+                        $mobile,
+                        $username,
+                        $hashedPassword,
+                        $verificationTokenHash,
+                        $verificationExpires,
+                        $terms_version,
+                        $privacy_version
+                    );
+
+                    $insert->execute();
+                    $pendingId = (int)$conn->insert_id;
+                    $insert->close();
+
+                    // Commit the pending registration.
+                    $conn->commit();
+
+                    // Build the activation link.
+                    $protocol = (
+                        !empty($_SERVER['HTTPS']) &&
+                        $_SERVER['HTTPS'] !== 'off'
+                    ) ? 'https://' : 'http://';
+
+                    $baseUrl = $protocol .
+                        $_SERVER['HTTP_HOST'] .
+                        rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
+
+                    $activationLink = $baseUrl .
+                        '/verify-member/verify-member-email.php?token=' .
+                        urlencode($verificationToken);
+
+                    // Send activation email.
+                    try {
+
+                        $mail = createPondoLinkMailer();
+
+                        $safeName = htmlspecialchars(
+                            $fullname,
+                            ENT_QUOTES,
+                            'UTF-8'
+                        );
+
+                        $safeLink = htmlspecialchars(
+                            $activationLink,
+                            ENT_QUOTES,
+                            'UTF-8'
+                        );
+
+                        $mail->addAddress($email, $fullname);
+                        $mail->isHTML(true);
+                        $mail->Subject = 'Activate Your PondoLink Account';
+
+                        $mail->Body = "
+                            <h2>Welcome to PondoLink!</h2>
+                            <p>Hello {$safeName},</p>
+                            <p>Thank you for registering.</p>
+                            <p>Please activate your account by clicking the button below:</p>
+                            <p>
+                                <a href='{$safeLink}'
+                                   style='display:inline-block;padding:12px 20px;
+                                   background-color:#2563eb;color:#ffffff;
+                                   text-decoration:none;border-radius:6px;'>
+                                   Activate My Account
+                                </a>
+                            </p>
+                            <p>This activation link expires in 30 minutes.</p>
+                            <p>If you did not register, you can ignore this email.</p>
+                            <p>Thank you,<br>PondoLink Team</p>
+                        ";
+
+                        $mail->AltBody =
+                            "Hello {$fullname},\n\n" .
+                            "Activate your PondoLink account using this link:\n" .
+                            $activationLink .
+                            "\n\nThis link expires in 30 minutes.";
+
+                        $mail->send();
+
+                        $conn->close();
+
+                        header('Location: homepage.php?signup=activation_sent');
+                        exit;
+
+                    } catch (Throwable $mailError) {
+
+                        error_log(
+                            'Member activation email error: ' .
+                            $mailError->getMessage()
+                        );
+
+                        // Remove pending registration if email fails.
+                        $delete = $conn->prepare(
+                            "DELETE FROM member_signup_pending WHERE id = ?"
+                        );
+
+                        $delete->bind_param('i', $pendingId);
+                        $delete->execute();
+                        $delete->close();
+
+                        $error = 'We could not send your activation email. Please try registering again.';
+                    }
+                }
+
+            } catch (Throwable $e) {
+
+                try {
+                    $conn->rollback();
+                } catch (Throwable $ignored) {
+                }
+
+                error_log('Member signup error: ' . $e->getMessage());
+
+                if ($error === '') {
+                    $error = 'Registration failed. Please try again.';
+                }
+            }
+
+            $conn->close();
+        }
+    }
+} elseif ($formType === 'admin_login') {
 
         $username = trim($_POST['username'] ?? '');
         $password = $_POST['password'] ?? '';
@@ -459,8 +852,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $conn->close();
             }
         }
-
-    } elseif ($formType === 'member_login') {
+    }  elseif ($formType === 'member_login') {
 
         $username = trim($_POST['username'] ?? '');
         $password = $_POST['password'] ?? '';
@@ -522,8 +914,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$error = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST'
+    && ($_POST['form_type'] ?? '') === 'admin_signup') {
+
+    $email = strtolower(trim($_POST['adm_email'] ?? ''));
+
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) ||
+        !preg_match('/^[a-z0-9._%+\-]+@gmail\.com$/', $email)) {
+        $error = 'Only valid @gmail.com addresses are allowed.';
+    } else {
+        // email OK: continue with your signup logic
+    }
+}
+
+// your other logic (login errors etc.) goes here, inside PHP tags
 $loginError = $admin_login_error ?: $member_login_error;
-$loginWait = $admin_login_error ? $admin_login_wait : $member_login_wait;
+$loginWait  = $admin_login_error ? $admin_login_wait : $member_login_wait;
+
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -701,7 +1110,6 @@ $loginWait = $admin_login_error ? $admin_login_wait : $member_login_wait;
         <?php if ($error !== ''): ?>
             <div class="error-message"><?= e($error) ?></div>
         <?php endif; ?>
-
         <button type="button" onclick="showAdmin()">Admin</button>
         <button type="button" onclick="showMember()">Member</button>
         <h5>New to PondoLink? <span class="new_account" onclick="showCreate()">Create an Account</span></h5>
@@ -763,6 +1171,9 @@ $loginWait = $admin_login_error ? $admin_login_wait : $member_login_wait;
                 <input type="hidden" name="terms_read" id="admin_terms_read" value="0">
                 <input type="hidden" name="privacy_read" id="admin_privacy_read" value="0">
 
+                <?php if ($error): ?>
+    <p style="color:red;"><?= htmlspecialchars($error) ?></p>
+<?php endif; ?>
                 <h2>Admin Signup</h2>
 
                 <div class="section-title">Organization Information</div>
@@ -811,10 +1222,17 @@ $loginWait = $admin_login_error ? $admin_login_wait : $member_login_wait;
                 <input type="text" id="adm_role" name="adm_role" value="Founder / Admin" readonly>
 
                 <div class="section-title">Contact Information</div>
-                <input placeholder="Email *" type="email" id="adm_email" name="adm_email" required>
-                <span class="status" id="email-status"></span>
-                <input placeholder="Mobile Number" type="tel" id="adm_num" name="adm_num">
-                <input placeholder="Alternate Contact" type="tel" id="adm_alt" name="adm_alt">
+   <input
+    placeholder="Email (@gmail.com only) *"
+    type="email"
+    id="adm_email"
+    name="adm_email"
+    required
+    pattern="[A-Za-z0-9._%+\-]+@gmail\.com"
+    title="Please use a valid @gmail.com address"
+    autocomplete="email"
+>
+<span class="status" id="email-status"></span>
 
                 <div class="section-title">Address</div>
                 <input placeholder="Country" type="text" id="adm_country" name="adm_country" value="Philippines">
@@ -1257,6 +1675,8 @@ let adminUsernameExists = false;
 let memberEmailExists = false;
 let memberUsernameExists = false;
 
+const gmailRegex = /^[a-z0-9._%+-]+@gmail\.com$/i;
+
 function checkAdminField(type, input, statusElement) {
     const value = input.value.trim();
 
@@ -1269,8 +1689,22 @@ function checkAdminField(type, input, statusElement) {
             adminUsernameExists = false;
         }
 
+        input.setCustomValidity('');
         return;
     }
+
+    // Check Gmail format before checking the database
+    if (type === 'email' && !gmailRegex.test(value)) {
+        adminEmailExists = true;
+
+        statusElement.textContent = '✖ Only @gmail.com addresses are allowed';
+        statusElement.style.color = 'red';
+
+        input.setCustomValidity('Only @gmail.com addresses are allowed');
+        return;
+    }
+
+    input.setCustomValidity('');
 
     fetch(
         'check_admin_account.php?type=' +
@@ -1293,7 +1727,8 @@ function checkAdminField(type, input, statusElement) {
                 : 'Could not verify';
 
         statusElement.style.color =
-            data.status === 'exists' ? 'red' : 'green';
+            data.status === 'exists' ? 'red' :
+            data.status === 'available' ? 'green' : 'gray';
     })
     .catch(() => {
         statusElement.textContent = 'Could not verify right now';
@@ -1316,6 +1751,16 @@ adminUsername.addEventListener('input', () => {
 
 function checkMemberField(type, input, statusElement) {
     const value = input.value.trim();
+    if (type === 'email') {
+    const gmailRegex = /^[a-z0-9._%+-]+@gmail\.com$/i;
+
+    if (!gmailRegex.test(value)) {
+        memberEmailExists = true;
+        statusElement.textContent = 'Please enter a valid Gmail address';
+        statusElement.style.color = 'red';
+        return;
+    }
+}
 
     if (!value) {
         statusElement.textContent = '';
@@ -1486,9 +1931,9 @@ window.addEventListener('load', () => {
     window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
 });
 
-<?php elseif (isset($_GET['signup']) && $_GET['signup'] === 'success'): ?>
+<?php elseif (isset($_GET['signup']) && $_GET['signup'] === 'activation_sent'): ?>
 window.addEventListener('load', () => {
-    alert('Your member account has been created successfully. You may now log in.');
+    alert('Registration submitted successfully! Please check your email and activate your account before logging in.');
 
     const url = new URL(window.location.href);
     url.searchParams.delete('signup');

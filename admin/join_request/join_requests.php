@@ -115,7 +115,28 @@ $result = $stmt->get_result();
         </p>
 
     </div>
+<?php if (isset($_SESSION['success']) || isset($_SESSION['error'])): ?>
 
+    <div id="toastMessage"
+         class="toast-message <?= isset($_SESSION['success']) ? 'toast-success' : 'toast-error' ?>">
+
+        <span class="toast-icon">
+            <?= isset($_SESSION['success']) ? '✓' : '!' ?>
+        </span>
+
+        <span>
+            <?= htmlspecialchars($_SESSION['success'] ?? $_SESSION['error']) ?>
+        </span>
+
+
+    </div>
+
+    <?php
+    unset($_SESSION['success']);
+    unset($_SESSION['error']);
+    ?>
+
+<?php endif; ?>
 
     <?php if ($result->num_rows > 0): ?>
 
@@ -278,6 +299,28 @@ $result = $stmt->get_result();
             }, 3000);
         }
     });
+    
+function closeToast() {
+    const toast = document.getElementById("toastMessage");
+
+    if (toast && !toast.classList.contains("toast-hide")) {
+        toast.classList.add("toast-hide");
+
+        setTimeout(() => {
+            toast.remove();
+        }, 400);
+    }
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+    const toast = document.getElementById("toastMessage");
+
+    if (toast) {
+        setTimeout(() => {
+            closeToast();
+        }, 3000);
+    }
+});
 </script>
 
      

@@ -283,11 +283,24 @@
     visibility: visible;
     animation: slideIn 0.4s ease forwards;
 }
+.success-toast[data-type="error"] {
+    background: #fee2e2;
+    color: #991b1b;
+    border-left: 5px solid #dc2626;
+}
 
 .success-toast.hide {
     animation: slideOut 0.4s ease forwards;
 }
+.delete-cycle-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
 
+.edit-cycle-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
 @keyframes slideIn {
     from {
         transform: translateX(120%);
@@ -345,7 +358,7 @@
             .group-box {
                 width: 80%;
                 margin-left: 250px;
-                height: 380px !important;
+                height: 490px !important;
             }
 
         }
@@ -353,7 +366,7 @@
             .group-box{
                 margin-left: 250px;
                 width: 85%;
-                height: 380px !important;
+                height: 490px !important;
 
 
             }

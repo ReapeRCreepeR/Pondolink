@@ -6,6 +6,8 @@ date_default_timezone_set("Asia/Manila");
 
 require_once __DIR__ . "/../db.php";
 
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+
 if (!isset($_SESSION['admin_id'])) {
     header("Location: ../../homepage.php");
     exit;
@@ -16,14 +18,19 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+// 1. VALIDATE CSRF TOKEN
+
 if (
     !isset($_SESSION['payout_csrf_token'], $_POST['csrf_token']) ||
+    !is_string($_POST['csrf_token']) ||
     !hash_equals($_SESSION['payout_csrf_token'], $_POST['csrf_token'])
 ) {
     $_SESSION['payout_message'] = "Invalid request. Please refresh the page.";
     header("Location: payout-schedule.php");
     exit;
 }
+
+// 2. VALIDATE PAYOUT ID
 
 $payout_id = filter_var(
     $_POST['payout_id'] ?? '',
@@ -39,27 +46,32 @@ if (!$payout_id || $payout_id <= 0) {
 $admin_id = (int) $_SESSION['admin_id'];
 
 $transactionStarted = false;
+
 $failureMessage = "Unable to confirm payout. Please try again.";
 
 try {
 
     $conn->query("SET time_zone = '+08:00'");
 
+    // 3. START TRANSACTION
+
     $conn->begin_transaction();
     $transactionStarted = true;
 
-    // GET CYCLE ID
+    // 4. GET CYCLE ID
 
     $lookupStmt = $conn->prepare("
         SELECT cycle_id
         FROM payout
         WHERE id = ?
+        LIMIT 1
     ");
 
     $lookupStmt->bind_param("i", $payout_id);
     $lookupStmt->execute();
 
     $lookup = $lookupStmt->get_result()->fetch_assoc();
+
     $lookupStmt->close();
 
     if (!$lookup) {
@@ -69,13 +81,25 @@ try {
 
     $cycle_id = (int) $lookup['cycle_id'];
 
-    // LOCK CYCLE AND VERIFY ADMIN OWNERSHIP
+    // 5. LOCK CYCLE AND VERIFY ADMIN OWNERSHIP
 
     $cycleStmt = $conn->prepare("
-        SELECT id, is_paused, frequency
+        SELECT
+            id,
+            contribution_amount,
+            is_paused,
+            frequency,
+            status,
+            archived_at
+
         FROM cycles
+
         WHERE id = ?
-        AND group_id = ?
+          AND group_id = ?
+          AND status = 'pending'
+          AND archived_at IS NULL
+
+        LIMIT 1
         FOR UPDATE
     ");
 
@@ -83,19 +107,20 @@ try {
     $cycleStmt->execute();
 
     $cycle = $cycleStmt->get_result()->fetch_assoc();
+
     $cycleStmt->close();
 
     if (!$cycle) {
         $failureMessage = "Payout not found or you are not authorized.";
-        throw new Exception("Cycle not found or unauthorized.");
+        throw new Exception("Cycle not found, archived, or unauthorized.");
     }
 
     if ((int) $cycle['is_paused'] === 1) {
         $failureMessage = "This cycle is paused. Payout release is temporarily blocked.";
-        throw new Exception("Payout release blocked: cycle is paused.");
+        throw new Exception("Cycle is paused.");
     }
 
-    // LOCK PAYOUT AND SLOT
+    // 6. LOCK PAYOUT AND VERIFY SLOT ASSIGNMENT
 
     $stmt = $conn->prepare("
         SELECT
@@ -105,15 +130,21 @@ try {
             p.recipient_id,
             p.amount AS payout_amount,
             p.status AS payout_status,
+
             s.member_id AS slot_recipient_id,
             s.slot_number,
             s.scheduled_date
+
         FROM payout p
+
         INNER JOIN cycle_slots s
-            ON p.slot_id = s.id
-            AND p.cycle_id = s.cycle_id
+            ON s.id = p.slot_id
+           AND s.cycle_id = p.cycle_id
+
         WHERE p.id = ?
-        AND p.cycle_id = ?
+          AND p.cycle_id = ?
+
+        LIMIT 1
         FOR UPDATE
     ");
 
@@ -121,6 +152,7 @@ try {
     $stmt->execute();
 
     $payout = $stmt->get_result()->fetch_assoc();
+
     $stmt->close();
 
     if (!$payout) {
@@ -143,19 +175,98 @@ try {
 
     $slot_id = (int) $payout['slot_id'];
     $slot_number = (int) $payout['slot_number'];
-    $recipient_id = (int) $payout['slot_recipient_id'];
+    $recipient_id = (int) $payout['recipient_id'];
 
-    // ENFORCE PAYOUT ORDER
+    // 7. PREVENT DUPLICATE PAYOUT RECORDS FOR THE SAME SLOT
+
+    $duplicateStmt = $conn->prepare("
+        SELECT id
+        FROM payout
+        WHERE cycle_id = ?
+          AND slot_id = ?
+        ORDER BY id ASC
+        FOR UPDATE
+    ");
+
+    $duplicateStmt->bind_param("ii", $cycle_id, $slot_id);
+    $duplicateStmt->execute();
+
+    $duplicateResult = $duplicateStmt->get_result();
+
+    $payoutRecordCount = 0;
+
+    while ($duplicateResult->fetch_assoc()) {
+        $payoutRecordCount++;
+    }
+
+    $duplicateStmt->close();
+
+    if ($payoutRecordCount !== 1) {
+        $failureMessage = "This payout slot contains duplicate or invalid payout records. Admin review is required.";
+        throw new Exception("Duplicate payout records detected.");
+    }
+
+    // 8. VERIFY RECIPIENT PARTICIPATION
+
+    $recipientStmt = $conn->prepare("
+        SELECT status
+        FROM cycle_member_participation
+        WHERE cycle_id = ?
+          AND member_id = ?
+        LIMIT 1
+        FOR UPDATE
+    ");
+
+    $recipientStmt->bind_param("ii", $cycle_id, $recipient_id);
+    $recipientStmt->execute();
+
+    $recipient = $recipientStmt->get_result()->fetch_assoc();
+
+    $recipientStmt->close();
+
+    if (!$recipient || $recipient['status'] !== 'active') {
+        $failureMessage = "The assigned payout recipient is suspended or inactive.";
+        throw new Exception("Payout recipient is not active.");
+    }
+
+    // 9. PREVENT A SECOND PAYOUT TO THE SAME MEMBER
+
+    $releasedCheck = $conn->prepare("
+        SELECT id
+        FROM payout
+        WHERE cycle_id = ?
+          AND recipient_id = ?
+          AND status = 'released'
+        LIMIT 1
+        FOR UPDATE
+    ");
+
+    $releasedCheck->bind_param("ii", $cycle_id, $recipient_id);
+    $releasedCheck->execute();
+
+    $previouslyReleased = $releasedCheck->get_result()->fetch_assoc();
+
+    $releasedCheck->close();
+
+    if ($previouslyReleased) {
+        $failureMessage = "This member has already received a payout in this cycle.";
+        throw new Exception("Recipient already received a payout.");
+    }
+
+    // 10. ENFORCE PAYOUT ORDER
 
     $previousStmt = $conn->prepare("
         SELECT p.id
         FROM payout p
+
         INNER JOIN cycle_slots s
-            ON p.slot_id = s.id
-            AND p.cycle_id = s.cycle_id
+            ON s.id = p.slot_id
+           AND s.cycle_id = p.cycle_id
+
         WHERE p.cycle_id = ?
-        AND s.slot_number < ?
-        AND p.status <> 'released'
+          AND s.slot_number < ?
+          AND COALESCE(p.status, 'pending') <> 'released'
+
         ORDER BY s.slot_number ASC
         LIMIT 1
         FOR UPDATE
@@ -165,6 +276,7 @@ try {
     $previousStmt->execute();
 
     $previousPayout = $previousStmt->get_result()->fetch_assoc();
+
     $previousStmt->close();
 
     if ($previousPayout) {
@@ -172,7 +284,7 @@ try {
         throw new Exception("Previous payout has not been released.");
     }
 
-    // CHECK SCHEDULED DATE
+    // 11. CHECK SCHEDULED DATE
 
     $timezone = new DateTimeZone("Asia/Manila");
 
@@ -188,34 +300,24 @@ try {
         throw new Exception("Payout scheduled date has not arrived.");
     }
 
-    // CHECK EXPECTED CONTRIBUTION COUNT
+    // 12. LOCK AND VERIFY ALL CONTRIBUTIONS
 
-    $slotCountStmt = $conn->prepare("
-        SELECT id
-        FROM cycle_slots
-        WHERE cycle_id = ?
-        FOR UPDATE
-    ");
-
-    $slotCountStmt->bind_param("i", $cycle_id);
-    $slotCountStmt->execute();
-
-    $expectedCount = $slotCountStmt->get_result()->num_rows;
-    $slotCountStmt->close();
-
-    if ($expectedCount < 2) {
-        $failureMessage = "Invalid cycle member count.";
-        throw new Exception("Invalid cycle member count.");
-    }
-
-    // LOCK AND VERIFY CONTRIBUTIONS
+    // Skipped contributions are excluded.
+    // Every non-skipped contribution must be paid.
+    // Every non-skipped contribution must have the correct amount.
 
     $contributionStmt = $conn->prepare("
-        SELECT amount, status
+        SELECT
+            member_id,
+            amount,
+            status
+
         FROM contribution
+
         WHERE cycle_id = ?
-        AND slot_id = ?
-        ORDER BY id ASC
+          AND slot_id = ?
+
+        ORDER BY member_id ASC
         FOR UPDATE
     ");
 
@@ -224,91 +326,120 @@ try {
 
     $contributionResult = $contributionStmt->get_result();
 
-    $totalContributions = 0;
+    $requiredContributions = 0;
     $paidContributions = 0;
     $collectedAmount = 0;
+    $invalidAmountCount = 0;
+
+    $expectedContributionCents = (int) round(
+        (float) $cycle['contribution_amount'] * 100
+    );
 
     while ($row = $contributionResult->fetch_assoc()) {
 
-        $totalContributions++;
+        // Skip contributions that were officially skipped.
+
+        if ($row['status'] === 'skipped') {
+            continue;
+        }
+
+        $requiredContributions++;
+
+        // Validate individual contribution amount.
+
+        $rowAmountCents = (int) round(
+            (float) $row['amount'] * 100
+        );
+
+        if ($rowAmountCents !== $expectedContributionCents) {
+            $invalidAmountCount++;
+        }
+
+        // Only paid contributions count as collected.
 
         if ($row['status'] === 'paid') {
 
             $paidContributions++;
 
-            $parts = explode('.', (string) $row['amount'], 2);
-
-            $whole = (int) $parts[0];
-
-            $decimal = str_pad(
-                substr($parts[1] ?? '0', 0, 2),
-                2,
-                '0'
-            );
-
-            $collectedAmount +=
-                ($whole * 100) + (int) $decimal;
+            $collectedAmount += $rowAmountCents;
         }
     }
 
     $contributionStmt->close();
 
-    if ($totalContributions !== $expectedCount) {
-        $failureMessage = "Contribution records are incomplete. Payout cannot be released.";
-        throw new Exception("Contribution count mismatch.");
+    if ($requiredContributions === 0) {
+        $failureMessage = "There are no required contributions for this payout slot.";
+        throw new Exception("No required contributions found.");
     }
 
-    if ($paidContributions !== $expectedCount) {
-        $failureMessage = "Not all members have completed their contributions.";
-        throw new Exception("Some contributions are still unpaid.");
+    if ($invalidAmountCount > 0) {
+        $failureMessage = "One or more required contributions have an incorrect amount. Admin review is required.";
+        throw new Exception("Invalid individual contribution amount.");
     }
 
-    // VERIFY PAYOUT AMOUNT
+    if ($paidContributions !== $requiredContributions) {
+        $failureMessage = "Not all required contributions have been paid.";
+        throw new Exception("Some required contributions are still unpaid.");
+    }
 
-    $payoutParts = explode('.', (string) $payout['payout_amount'], 2);
+    // 13. VERIFY EXPECTED PAYOUT AMOUNT
 
-    $payoutWhole = (int) $payoutParts[0];
+    $expectedPayoutAmount =
+        $expectedContributionCents * $requiredContributions;
 
-    $payoutDecimal = str_pad(
-        substr($payoutParts[1] ?? '0', 0, 2),
-        2,
-        '0'
+    $actualPayoutAmount = (int) round(
+        (float) $payout['payout_amount'] * 100
     );
 
-    $payoutAmount =
-        ($payoutWhole * 100) + (int) $payoutDecimal;
-
-    if ($collectedAmount !== $payoutAmount) {
-        $failureMessage = "Collected contributions do not match the payout amount.";
-        throw new Exception("Payout amount verification failed.");
+    if ($actualPayoutAmount !== $expectedPayoutAmount) {
+        $failureMessage = "Payout amount does not match the required contributions for this slot.";
+        throw new Exception("Expected payout amount mismatch.");
     }
 
-    // RELEASE PAYOUT
+    if ($collectedAmount !== $expectedPayoutAmount) {
+        $failureMessage = "Collected contributions do not match the expected payout amount.";
+        throw new Exception("Collected amount verification failed.");
+    }
+
+    // 14. RELEASE PAYOUT
 
     $releasedAt = $confirmedAt->format("Y-m-d H:i:s");
 
     $releaseStmt = $conn->prepare("
         UPDATE payout
+
         SET status = 'released',
             released_at = ?
+
         WHERE id = ?
-        AND status = 'pending'
+          AND cycle_id = ?
+          AND status = 'pending'
     ");
 
-    $releaseStmt->bind_param("si", $releasedAt, $payout_id);
+    $releaseStmt->bind_param(
+        "sii",
+        $releasedAt,
+        $payout_id,
+        $cycle_id
+    );
+
     $releaseStmt->execute();
 
     if ($releaseStmt->affected_rows !== 1) {
+
         $releaseStmt->close();
+
         $failureMessage = "Unable to release payout. Please try again.";
+
         throw new Exception("Payout release update failed.");
     }
 
     $releaseStmt->close();
 
-    // CREATE PAYDAY NOTIFICATION FOR RECIPIENT ONLY
+    // 15. CREATE PAYDAY NOTIFICATION FOR RECIPIENT ONLY
 
     $title = "It's your payday!";
+
     $message = "Your paluwagan payout has been released. Check your payout details.";
 
     $notificationStmt = $conn->prepare("
@@ -320,6 +451,7 @@ try {
             type,
             is_read
         )
+
         VALUES (?, ?, ?, ?, 'payday', 0)
     ");
 
@@ -332,24 +464,28 @@ try {
     );
 
     $notificationStmt->execute();
+
     $notificationStmt->close();
 
-    // ADJUST FUTURE PAYOUT SCHEDULES FOR 5-MINUTE CYCLES
+    // 16. ADJUST FUTURE PAYOUT SCHEDULES FOR 5-MINUTE CYCLES
 
     if ($cycle['frequency'] === '5_minutes') {
 
         $adjustStmt = $conn->prepare("
             UPDATE cycle_slots s
+
             INNER JOIN payout p
                 ON p.slot_id = s.id
-                AND p.cycle_id = s.cycle_id
+               AND p.cycle_id = s.cycle_id
+
             SET s.scheduled_date = DATE_ADD(
                 ?,
                 INTERVAL ((s.slot_number - ?) * 5) MINUTE
             )
+
             WHERE s.cycle_id = ?
-            AND s.slot_number > ?
-            AND p.status = 'pending'
+              AND s.slot_number > ?
+              AND p.status = 'pending'
         ");
 
         $adjustStmt->bind_param(
@@ -361,12 +497,14 @@ try {
         );
 
         $adjustStmt->execute();
+
         $adjustStmt->close();
     }
 
-    // COMMIT PAYOUT, NOTIFICATION, AND SCHEDULE CHANGES
+    // 17. COMMIT ALL CHANGES
 
     $conn->commit();
+
     $transactionStarted = false;
 
     $_SESSION['payout_message'] = "Payout successfully marked as released.";
@@ -376,12 +514,27 @@ try {
 
 } catch (Throwable $error) {
 
+    // ROLLBACK ALL CHANGES IF ANY VALIDATION OR QUERY FAILS.
+
     if ($transactionStarted) {
-        $conn->rollback();
+
+        try {
+
+            $conn->rollback();
+
+        } catch (Throwable $rollbackError) {
+
+            error_log(
+                "Payout rollback error: " .
+                $rollbackError->getMessage()
+            );
+
+        }
     }
 
     error_log(
-        "Payout confirmation error: " . $error->getMessage()
+        "Payout confirmation error: " .
+        $error->getMessage()
     );
 
     $_SESSION['payout_message'] = $failureMessage;

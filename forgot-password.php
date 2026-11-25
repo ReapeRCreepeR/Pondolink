@@ -52,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     } elseif (
         !empty($_SESSION['forgot_password_last_request']) &&
-        time() - $_SESSION['forgot_password_last_request'] < 60
+        time() - $_SESSION['forgot_password_last_request'] < 30
     ) {
 
         $message = "Please wait before requesting another reset link.";
@@ -201,31 +201,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     |--------------------------------------------------------------------------
                     */
 
-                    try {
+              try {
 
-                        $base_url = getenv('PONDOLINK_BASE_URL');
+    $protocol = (
+        !empty($_SERVER['HTTPS']) &&
+        $_SERVER['HTTPS'] !== 'off'
+    ) ? 'https://' : 'http://';
 
-                        if (!$base_url) {
-                            $base_url = 'http://localhost/OnlinePaluwaganSystem';
-                        }
+    $base_url = $protocol .
+        $_SERVER['HTTP_HOST'] .
+        '/OnlinePaluwaganSystem';
 
-                        $base_url = rtrim($base_url, '/');
+    $reset_link = $base_url .
+        '/reset-password.php?token=' .
+        urlencode($plain_token);
 
-                        $reset_link = $base_url .
-                            '/reset-password.php?token=' .
-                            urlencode($plain_token);
+    $safe_name = htmlspecialchars(
+        $recipient_name,
+        ENT_QUOTES,
+        'UTF-8'
+    );
 
-                        $safe_name = htmlspecialchars(
-                            $recipient_name,
-                            ENT_QUOTES,
-                            'UTF-8'
-                        );
-
-                        $safe_link = htmlspecialchars(
-                            $reset_link,
-                            ENT_QUOTES,
-                            'UTF-8'
-                        );
+    $safe_link = htmlspecialchars(
+        $reset_link,
+        ENT_QUOTES,
+        'UTF-8'
+    );
 
                         $mail = createPondoLinkMailer();
 

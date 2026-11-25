@@ -30,6 +30,8 @@ $stmt = $conn->prepare("
     SELECT *
     FROM cycles
     WHERE group_id = ?
+      AND status = 'pending'
+      AND archived_at IS NULL
     ORDER BY id DESC
     LIMIT 1
 ");
@@ -63,21 +65,54 @@ if ($cycle) {
 
     $stmt->close();
 
-    $requestedSlot = isset($_GET['slot_id'])
-        ? (int) $_GET['slot_id']
-        : 0;
+// CHECK IF ADMIN MANUALLY SELECTED A SLOT
+$requestedSlot = isset($_GET['slot_id'])
+    ? (int) $_GET['slot_id']
+    : 0;
 
-    foreach ($slots as $slot) {
-        if ((int) $slot['id'] === $requestedSlot) {
-            $selectedSlot = $slot;
-            break;
-        }
+foreach ($slots as $slot) {
+    if ((int) $slot['id'] === $requestedSlot) {
+        $selectedSlot = $slot;
+        break;
+    }
+}
+
+
+// AUTOMATICALLY SELECT THE CURRENT UNRELEASED SLOT
+if (!$selectedSlot) {
+
+    $currentSlotStmt = $conn->prepare("
+        SELECT
+            cs.id,
+            cs.slot_number,
+            cs.scheduled_date,
+            cs.member_id
+        FROM cycle_slots cs
+        WHERE cs.cycle_id = ?
+          AND NOT EXISTS (
+              SELECT 1
+              FROM payout p
+              WHERE p.cycle_id = cs.cycle_id
+                AND p.slot_id = cs.id
+                AND p.status = 'released'
+          )
+        ORDER BY cs.slot_number ASC
+        LIMIT 1
+    ");
+
+    $currentSlotStmt->bind_param("i", $cycle_id);
+    $currentSlotStmt->execute();
+
+    $currentSlot = $currentSlotStmt
+        ->get_result()
+        ->fetch_assoc();
+
+    if ($currentSlot) {
+        $selectedSlot = $currentSlot;
     }
 
-    if (!$selectedSlot && !empty($slots)) {
-        $selectedSlot = $slots[0];
-    }
-
+    $currentSlotStmt->close();
+}
     if ($selectedSlot) {
 
         $slot_id = (int) $selectedSlot['id'];
@@ -200,6 +235,12 @@ if ($cycle) {
             </div>
 
         <?php elseif (empty($slots)): ?>
+            <?php elseif (!$selectedSlot): ?>
+
+    <div class="empty-state">
+        <h2>All Payouts Released</h2>
+        <p>All payout slots in this cycle have already been released.</p>
+    </div>
 
             <div class="empty-state">
                 <h2>No Payout Slots</h2>
