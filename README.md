@@ -64,6 +64,25 @@ The system provides separate interfaces for administrators and members, allowing
 5. **Manage Payouts** – The administrator reviews payout eligibility and confirms the release of funds to the scheduled recipient.
 6. **Monitor Cycle Progress** – The system monitors contributions, payout schedules, and overdue situations.
 
+## 🔐 Security Status
+
+**Note:** Security testing and a comprehensive security review have not yet been completed.
+
+Some security measures have been implemented, but the application has not undergone a full security audit or penetration testing.
+
+I am currently learning, exploring, and improving security practices within the project, including:
+
+- Authentication and authorization
+- Input validation and sanitization
+- SQL injection prevention
+- Cross-Site Request Forgery (CSRF) protection
+- Session security
+- Password security
+- Rate limiting and abuse prevention
+
+**Development Status:** Security improvements and testing are ongoing. The items listed above are areas being reviewed and improved, not a claim that every security measure has been fully implemented or verified.
+
+
 ## Installation and Setup
 
 Follow these steps to run PondoLink locally.
