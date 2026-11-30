@@ -8,12 +8,11 @@ function checkOverdueCycles(mysqli $conn): void
     try {
         $conn->query("SET time_zone = '+08:00'");
 
-        $cycleResult = $conn->query(
-            "SELECT id
-             FROM cycles
-             WHERE status = 'pending'
-               AND is_paused = 0"
-        );
+       $cycleResult = $conn->query(
+    "SELECT id
+     FROM cycles
+     WHERE status = 'pending'"
+);
 
         $cycleIds = [];
 
@@ -32,11 +31,11 @@ function checkOverdueCycles(mysqli $conn): void
 
                 // LOCK THE CYCLE
                 $cycleStmt = $conn->prepare(
-                    "SELECT id, is_paused, paused_slot_id
-                     FROM cycles
-                     WHERE id = ?
-                       AND status = 'pending'
-                     FOR UPDATE"
+                    "SELECT id, is_paused, paused_slot_id, pause_reason
+ FROM cycles
+ WHERE id = ?
+   AND status = 'pending'
+ FOR UPDATE"
                 );
 
                 $cycleStmt->bind_param('i', $cycleId);
@@ -45,11 +44,125 @@ function checkOverdueCycles(mysqli $conn): void
                 $cycle = $cycleStmt->get_result()->fetch_assoc();
                 $cycleStmt->close();
 
-                if (!$cycle || (int) $cycle['is_paused'] === 1) {
-                    $conn->commit();
-                    $transactionStarted = false;
-                    continue;
-                }
+                if (!$cycle) {
+    $conn->commit();
+    $transactionStarted = false;
+    continue;
+}
+
+// Skip suspended members' unpaid contributions.
+$skipSuspendedStmt = $conn->prepare(
+    "UPDATE contribution ct
+     INNER JOIN cycle_member_participation cmp
+        ON cmp.cycle_id = ct.cycle_id
+       AND cmp.member_id = ct.member_id
+     SET ct.status = 'skipped'
+     WHERE ct.cycle_id = ?
+       AND cmp.status = 'suspended'
+       AND ct.status IN ('pending', 'overdue')"
+);
+
+$skipSuspendedStmt->bind_param('i', $cycleId);
+$skipSuspendedStmt->execute();
+$skipSuspendedStmt->close();
+
+// Handle cycles already paused for overdue contributions.
+if ((int) $cycle['is_paused'] === 1) {
+
+    if (
+        $cycle['pause_reason'] !== 'overdue_contribution' ||
+        $cycle['paused_slot_id'] === null
+    ) {
+        $conn->commit();
+        $transactionStarted = false;
+        continue;
+    }
+
+    $pausedSlotId = (int) $cycle['paused_slot_id'];
+
+    $activeOverdueStmt = $conn->prepare(
+        "SELECT COUNT(*) AS total
+         FROM contribution ct
+         WHERE ct.cycle_id = ?
+           AND ct.slot_id = ?
+           AND ct.status IN ('pending', 'overdue')
+           AND EXISTS (
+               SELECT 1
+               FROM cycle_member_participation cmp
+               WHERE cmp.cycle_id = ct.cycle_id
+                 AND cmp.member_id = ct.member_id
+                 AND cmp.status = 'active'
+           )"
+    );
+
+    $activeOverdueStmt->bind_param(
+        'ii',
+        $cycleId,
+        $pausedSlotId
+    );
+
+    $activeOverdueStmt->execute();
+
+    $activeOverdueCount = (int) $activeOverdueStmt
+        ->get_result()
+        ->fetch_assoc()['total'];
+
+    $activeOverdueStmt->close();
+
+    if ($activeOverdueCount === 0) {
+
+        $resumeStmt = $conn->prepare(
+            "UPDATE cycles
+             SET is_paused = 0,
+                 paused_slot_id = NULL,
+                 paused_at = NULL,
+                 pause_reason = NULL
+             WHERE id = ?
+               AND is_paused = 1
+               AND pause_reason = 'overdue_contribution'"
+        );
+
+        $resumeStmt->bind_param('i', $cycleId);
+        $resumeStmt->execute();
+
+        if ($resumeStmt->affected_rows !== 1) {
+            throw new RuntimeException(
+                "Unable to resume cycle {$cycleId}."
+            );
+        }
+
+        $resumeStmt->close();
+
+        $historyStmt = $conn->prepare(
+            "UPDATE cycle_pause_history
+             SET resumed_at = NOW(),
+                 delay_seconds = TIMESTAMPDIFF(
+                     SECOND,
+                     paused_at,
+                     NOW()
+                 )
+             WHERE cycle_id = ?
+               AND slot_id = ?
+               AND pause_reason = 'overdue_contribution'
+               AND resumed_at IS NULL
+             ORDER BY id DESC
+             LIMIT 1"
+        );
+
+        $historyStmt->bind_param(
+            'ii',
+            $cycleId,
+            $pausedSlotId
+        );
+
+        $historyStmt->execute();
+        $historyStmt->close();
+    }
+
+    $conn->commit();
+    $transactionStarted = false;
+    continue;
+}
 
                 if ($cycle['paused_slot_id'] !== null) {
                     throw new RuntimeException(
@@ -245,18 +358,17 @@ function checkOverdueCycles(mysqli $conn): void
                 }
 
                 // MARK ONLY ACTIVE PARTICIPANTS' CONTRIBUTIONS OVERDUE
-                $overdueStmt = $conn->prepare(
-                    "UPDATE contribution ct
-                     INNER JOIN cycle_member_participation cmp
-                        ON cmp.cycle_id = ct.cycle_id
-                       AND cmp.member_id = ct.member_id
-                       AND cmp.status = 'active'
-                     SET ct.status = 'overdue'
-                     WHERE ct.cycle_id = ?
-                       AND ct.slot_id = ?
-                       AND ct.status <> 'pending'"
-                );
-
+               $overdueStmt = $conn->prepare(
+    "UPDATE contribution ct
+     INNER JOIN cycle_member_participation cmp
+        ON cmp.cycle_id = ct.cycle_id
+       AND cmp.member_id = ct.member_id
+       AND cmp.status = 'active'
+     SET ct.status = 'overdue'
+     WHERE ct.cycle_id = ?
+       AND ct.slot_id = ?
+       AND ct.status IN ('pending', 'overdue')"
+);
                 $overdueStmt->bind_param('ii', $cycleId, $slotId);
                 $overdueStmt->execute();
                 $overdueStmt->close();

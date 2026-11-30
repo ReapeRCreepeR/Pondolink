@@ -35,16 +35,21 @@ $now = new DateTimeImmutable(
 $payoutRows = [];
 $cycleCompletion = [];
 $loadError = false;
-
 $sql = "
     SELECT
         p.id AS payout_id,
         p.cycle_id,
         p.slot_id,
         p.recipient_id,
-        p.amount AS payout_amount,
         p.status AS payout_status,
         p.released_at,
+
+        -- Released payouts keep their frozen amount.
+        -- Pending payouts use the live amount from the counting rules.
+        CASE
+            WHEN p.status = 'released' THEN p.amount
+            ELSE COALESCE(cs.expected_amount, 0)
+        END AS payout_amount,
 
         c.name AS cycle_name,
         c.is_paused,
@@ -63,7 +68,11 @@ $sql = "
             WHEN COALESCE(cs.total_contributions, 0) > 0
              AND COALESCE(cs.paid_contributions, 0) =
                  COALESCE(cs.total_contributions, 0)
-             AND COALESCE(cs.collected_amount, 0) = p.amount
+             AND COALESCE(cs.collected_amount, 0) =
+                 CASE
+                     WHEN p.status = 'released' THEN p.amount
+                     ELSE COALESCE(cs.expected_amount, 0)
+                 END
             THEN 1
             ELSE 0
         END AS contributions_complete
@@ -87,29 +96,38 @@ $sql = "
 
     LEFT JOIN (
         SELECT
-            cycle_id,
-            slot_id,
+            ct.cycle_id,
+            ct.slot_id,
+
             COUNT(*) AS total_contributions,
 
-            SUM(
-                CASE
-                    WHEN status = 'paid' THEN 1
-                    ELSE 0
-                END
-            ) AS paid_contributions,
+            SUM(CASE WHEN ct.status = 'paid' THEN 1 ELSE 0 END)
+                AS paid_contributions,
 
-            SUM(
-                CASE
-                    WHEN status = 'paid' THEN amount
-                    ELSE 0
-                END
-            ) AS collected_amount
+            SUM(CASE WHEN ct.status = 'paid' THEN ct.amount ELSE 0 END)
+                AS collected_amount,
 
-        FROM contribution
+            -- Everything that counts: paid + unpaid from active members.
+            SUM(ct.amount) AS expected_amount
 
-        WHERE status <> 'skipped'
+        FROM contribution ct
 
-        GROUP BY cycle_id, slot_id
+        WHERE
+            ct.status = 'paid'
+            OR (
+                ct.status IN ('pending', 'overdue')
+                AND EXISTS (
+                    SELECT 1
+                    FROM cycle_member_participation cmp_check
+                    WHERE cmp_check.cycle_id = ct.cycle_id
+                      AND cmp_check.member_id = ct.member_id
+                      AND cmp_check.status = 'active'
+                )
+            )
+
+        GROUP BY
+            ct.cycle_id,
+            ct.slot_id
 
     ) cs
         ON cs.cycle_id = p.cycle_id
@@ -249,6 +267,7 @@ try {
                                     <th>Cycle</th>
                                     <th>Slot</th>
                                     <th>Recipient</th>
+                                    <th>Participation</th>
                                     <th>Scheduled Date</th>
                                     <th>Payout Amount</th>
                                     <th>Collected</th>
@@ -291,6 +310,16 @@ try {
 
                                     $recipientIsActive =
                                         $row['recipient_participation_status'] === 'active';
+                                        $participationStatus =
+    $row['recipient_participation_status'] ?? 'unknown';
+
+if ($participationStatus === 'active') {
+    $participationClass = 'participation-active';
+} elseif ($participationStatus === 'suspended') {
+    $participationClass = 'participation-suspended';
+} else {
+    $participationClass = 'participation-unknown';
+}
 
                                     $isCycleComplete =
                                         isset($cycleCompletion[$cycleId]) &&
@@ -431,6 +460,17 @@ try {
                                                 'UTF-8'
                                             ) ?>
                                         </td>
+                                        <!-- PARTICIPATION STATUS -->
+                                            <!-- PARTICIPATION STATUS -->
+<td>
+    <span class="participation-badge <?= $participationClass ?>">
+        <?= htmlspecialchars(
+            ucfirst($participationStatus),
+            ENT_QUOTES,
+            'UTF-8'
+        ) ?>
+    </span>
+</td>
 
                                         <!-- SCHEDULED DATE -->
                                         <td>

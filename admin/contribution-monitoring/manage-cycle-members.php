@@ -207,15 +207,20 @@ $messages = [
         'text' => 'Member successfully reactivated.'
     ],
 
-    'suspend_failed' => [
-        'type' => 'error',
-        'text' => 'Unable to suspend member. Please try again.'
-    ],
+   'suspend_failed' => [
+    'type' => 'error',
+    'text' => $_SESSION['suspend_error'] ?? 'Unable to suspend member. Please try again.'
+],
+'reactivate_failed' => [
+    'type' => 'error',
+    'text' => 'Unable to reactivate member. Please try again.'
+],
 
-    'reactivate_failed' => [
-        'type' => 'error',
-        'text' => 'Unable to reactivate member. Please try again.'
-    ]
+'reactivate_after_payout' => [
+    'type' => 'error',
+    'text' => 'This member already received a payout and cannot be reactivated.'
+]
+    
 ];
 
 $statusMessage = $_GET['success'] ?? $_GET['error'] ?? '';
@@ -864,6 +869,7 @@ foreach ($members as $member) {
 </div>
 
 
+
 <!-- SUSPENSION MODAL -->
 
 <div class="modal" id="suspendModal">
@@ -999,6 +1005,7 @@ window.addEventListener('keydown', function(event) {
     }
 
 });
+
 
 </script>
 

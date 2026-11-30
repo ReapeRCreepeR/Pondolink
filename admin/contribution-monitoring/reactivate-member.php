@@ -208,6 +208,30 @@ try {
         );
     }
 
+
+// 2.1 PREVENT REACTIVATION AFTER RECEIVING A PAYOUT
+$releasedStmt = $conn->prepare("
+    SELECT id
+    FROM payout
+    WHERE cycle_id = ?
+      AND recipient_id = ?
+      AND status = 'released'
+    LIMIT 1
+    FOR UPDATE
+");
+$releasedStmt->bind_param("ii", $cycle_id, $member_id);
+$releasedStmt->execute();
+
+$hasReleasedPayout = $releasedStmt->get_result()->fetch_assoc();
+$releasedStmt->close();
+
+if ($hasReleasedPayout) {
+    throw new ReactivationException(
+        "This member already received a payout and cannot rejoin this cycle.",
+        "reactivate_after_payout"
+    );
+}
+
     // 3. REACTIVATE PARTICIPATION
     $updateStmt = $conn->prepare("
         UPDATE cycle_member_participation
@@ -229,31 +253,91 @@ try {
     $updateStmt->close();
 
     // 4. RESTORE ONLY FUTURE SKIPPED CONTRIBUTIONS (Rule 2)
-    // Past skipped, paid and overdue rows are left exactly as they are.
-    $restoreStmt = $conn->prepare("
+
+// 4. RESTORE SKIPPED CONTRIBUTIONS
+
+// Restore all skipped contributions belonging to this member.
+// Past or due slots become overdue; future slots become pending.
+$restoreStmt = $conn->prepare("
+    UPDATE contribution ct
+    INNER JOIN cycle_slots cs
+        ON cs.id = ct.slot_id
+       AND cs.cycle_id = ct.cycle_id
+    SET ct.status = CASE
+        WHEN cs.scheduled_date <= NOW() THEN 'overdue'
+        ELSE 'pending'
+    END
+    WHERE ct.cycle_id = ?
+      AND ct.member_id = ?
+      AND ct.status = 'skipped'
+");
+
+$restoreStmt->bind_param("ii", $cycle_id, $member_id);
+$restoreStmt->execute();
+$restoreStmt->close();
+
+
+// Restore the skipped contribution for the currently paused slot.
+// If its scheduled date has passed, mark it overdue.
+if ($cycle['paused_slot_id'] !== null) {
+
+    $pausedSlotId = (int) $cycle['paused_slot_id'];
+
+    $restorePausedStmt = $conn->prepare("
         UPDATE contribution ct
         INNER JOIN cycle_slots cs
             ON cs.id = ct.slot_id
            AND cs.cycle_id = ct.cycle_id
-        SET ct.status = 'pending'
+        SET ct.status = CASE
+            WHEN cs.scheduled_date <= NOW() THEN 'overdue'
+            ELSE 'pending'
+        END
         WHERE ct.cycle_id = ?
           AND ct.member_id = ?
+          AND ct.slot_id = ?
           AND ct.status = 'skipped'
-          AND cs.scheduled_date > NOW()
     ");
-    $restoreStmt->bind_param("ii", $cycle_id, $member_id);
-    $restoreStmt->execute();
-    $restoreStmt->close();
 
-    // 5. RECORD REACTIVATION HISTORY
-    $historyStmt = $conn->prepare("
-        INSERT INTO cycle_member_status_history
-            (cycle_id, member_id, action, reason)
-        VALUES (?, ?, 'reactivated', NULL)
+    $restorePausedStmt->bind_param(
+        "iii",
+        $cycle_id,
+        $member_id,
+        $pausedSlotId
+    );
+
+    $restorePausedStmt->execute();
+    $restorePausedStmt->close();
+}
+// Restore skipped contribution for the paused slot
+if ($cycle['paused_slot_id'] !== null) {
+
+    $pausedSlotId = (int) $cycle['paused_slot_id'];
+
+    $restorePausedStmt = $conn->prepare("
+        UPDATE contribution ct
+        INNER JOIN cycle_slots cs
+            ON cs.id = ct.slot_id
+           AND cs.cycle_id = ct.cycle_id
+        SET ct.status = CASE
+            WHEN cs.scheduled_date <= NOW() THEN 'overdue'
+            ELSE 'pending'
+        END
+        WHERE ct.cycle_id = ?
+          AND ct.member_id = ?
+          AND ct.slot_id = ?
+          AND ct.status = 'skipped'
     ");
-    $historyStmt->bind_param("ii", $cycle_id, $member_id);
-    $historyStmt->execute();
-    $historyStmt->close();
+
+    $restorePausedStmt->bind_param(
+        "iii",
+        $cycle_id,
+        $member_id,
+        $pausedSlotId
+    );
+
+    $restorePausedStmt->execute();
+    $restorePausedStmt->close();
+}
 
     // 6. REBUILD THE PENDING PAYOUT QUEUE (Rules 3-6)
     $released = releasedRecipients($conn, $cycle_id);
@@ -420,21 +504,31 @@ try {
     $activeStmt->execute();
     $activeCount = (int) $activeStmt->get_result()->fetch_assoc()['active_count'];
     $activeStmt->close();
-
-    // 7.1 RECALCULATE PENDING PAYOUT AMOUNTS
-
-// RECALCULATE EACH PENDING PAYOUT BASED ON NON-SKIPPED CONTRIBUTIONS.
+// 7.1 RECALCULATE PENDING PAYOUT AMOUNTS
 
 $amountStmt = $conn->prepare("
     UPDATE payout p
-    INNER JOIN cycles c
-        ON c.id = p.cycle_id
-    SET p.amount = c.contribution_amount * (
-        SELECT COUNT(*)
-        FROM contribution ct
-        WHERE ct.cycle_id = p.cycle_id
-          AND ct.slot_id = p.slot_id
-          AND ct.status <> 'skipped'
+    SET p.amount = COALESCE(
+        (
+            SELECT SUM(ct.amount)
+            FROM contribution ct
+            WHERE ct.cycle_id = p.cycle_id
+              AND ct.slot_id = p.slot_id
+              AND (
+                  ct.status = 'paid'
+                  OR (
+                      ct.status IN ('pending', 'overdue')
+                      AND EXISTS (
+                          SELECT 1
+                          FROM cycle_member_participation cmp
+                          WHERE cmp.cycle_id = ct.cycle_id
+                            AND cmp.member_id = ct.member_id
+                            AND cmp.status = 'active'
+                      )
+                  )
+              )
+        ),
+        0
     )
     WHERE p.cycle_id = ?
       AND p.status = 'pending'
@@ -443,31 +537,6 @@ $amountStmt = $conn->prepare("
 $amountStmt->bind_param("i", $cycle_id);
 $amountStmt->execute();
 $amountStmt->close();
-
-// total_payout REPRESENTS THE EARLIEST PENDING SLOT'S AMOUNT.
-
-$cycleAmountStmt = $conn->prepare("
-    UPDATE cycles c
-    SET total_payout = COALESCE(
-        (
-            SELECT p.amount
-            FROM payout p
-            INNER JOIN cycle_slots cs
-                ON cs.id = p.slot_id
-               AND cs.cycle_id = p.cycle_id
-            WHERE p.cycle_id = c.id
-              AND p.status = 'pending'
-            ORDER BY cs.slot_number ASC
-            LIMIT 1
-        ),
-        0
-    )
-    WHERE c.id = ?
-");
-
-$cycleAmountStmt->bind_param("i", $cycle_id);
-$cycleAmountStmt->execute();
-$cycleAmountStmt->close();
 
     // 8. RESUME ONLY A CYCLE PAUSED FOR "no_active_participant".
     // An overdue_contribution pause is never cleared here.

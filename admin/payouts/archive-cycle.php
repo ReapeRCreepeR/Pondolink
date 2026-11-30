@@ -103,7 +103,8 @@ try {
             'payout_count' => 0,
             'released_count' => 0,
             'contribution_count' => 0,
-            'paid_count' => 0
+            'paid_count' => 0,
+            'skipped_count' => 0
         ];
     }
 
@@ -161,6 +162,8 @@ try {
 
         if ($contribution['status'] === 'paid') {
             $slotIds[$slotId]['paid_count']++;
+        } elseif ($contribution['status'] === 'skipped') {
+            $slotIds[$slotId]['skipped_count']++;
         }
     }
 
@@ -174,12 +177,16 @@ try {
             throw new Exception("Incomplete payout records.");
         }
 
+        $resolvedCount =
+            $slot['paid_count'] +
+            $slot['skipped_count'];
+
         if (
             $slot['contribution_count'] !== $totalSlots ||
-            $slot['paid_count'] !== $totalSlots
+            $resolvedCount !== $totalSlots
         ) {
-            $failureMessage = "All member contributions must be paid before archiving.";
-            throw new Exception("Incomplete contribution records.");
+            $failureMessage = "All contributions must be paid or legitimately skipped before archiving.";
+            throw new Exception("Unresolved contribution records.");
         }
     }
 

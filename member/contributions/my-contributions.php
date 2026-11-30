@@ -14,6 +14,7 @@ $stmt = $conn->prepare("
     WHERE id = ?
 ");
 
+
 $stmt->bind_param("i", $member_id);
 $stmt->execute();
 
@@ -26,6 +27,39 @@ if (!$member) {
 
 $group_id = $member['group_id'];
 
+// Check if member is suspended and has already received their payout
+$stmt = $conn->prepare("
+    SELECT
+        cmp.status,
+        EXISTS (
+            SELECT 1
+            FROM payout p
+            INNER JOIN cycle_slots cs
+                ON p.slot_id = cs.id
+            WHERE cs.cycle_id = cmp.cycle_id
+              AND cs.member_id = cmp.member_id
+              AND p.status = 'released'
+        ) AS has_released_payout
+    FROM cycle_member_participation cmp
+    INNER JOIN cycles c
+        ON c.id = cmp.cycle_id
+    WHERE cmp.member_id = ?
+      AND c.group_id = ?
+      AND c.archived_at IS NULL
+    ORDER BY cmp.cycle_id DESC
+    LIMIT 1
+");
+
+$stmt->bind_param("ii", $member_id, $group_id);
+$stmt->execute();
+
+$participation = $stmt->get_result()->fetch_assoc();
+$stmt->close();
+
+$isSuspended = (
+    $participation &&
+    $participation['status'] === 'suspended'
+);
 // Get the latest cycle belonging to the member's group
 $stmt = $conn->prepare("
     SELECT c.*
@@ -191,6 +225,23 @@ if ($cycle) {
 
             <!-- MAIN CONTENT -->
             <main class="content">
+<?php if ($isSuspended): ?>
+    <div class="container">
+          <div class="page-header">
+        <h1>Access Restricted</h1>
+        <p>
+            Your participation in this cycle has been suspended
+            by the organizer.
+        </p>
+        <p>
+            You cannot access your contribution schedule or
+            submit payments while your participation is suspended.
+            Please contact your organizer for assistance.
+        </p>
+    </div>
+    </div>
+
+<?php else: ?>
               <div class="container">
                 
     <div class="page-header">
@@ -198,6 +249,7 @@ if ($cycle) {
         <p>View your contribution requirements and payment schedules.</p>
     </div>
 
+    
     <!-- Cycle Information -->
 
 <?php if ($cycle): ?>
@@ -450,6 +502,8 @@ if ($cycle) {
 </div>
 
               </div>
+              <?php endif; ?>
+
             </main>
         </div>
     </div>

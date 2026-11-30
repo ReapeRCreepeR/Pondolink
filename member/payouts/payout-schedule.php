@@ -3,7 +3,10 @@
 session_start();
 date_default_timezone_set("Asia/Manila");
 
-// MEMBER AUTHENTICATION
+// =========================================
+// 1. MEMBER AUTHENTICATION
+// =========================================
+
 if (!isset($_SESSION['member_id'])) {
     header("Location: ../../homepage.php");
     exit;
@@ -21,13 +24,33 @@ $now = new DateTimeImmutable(
 $payoutRows = [];
 $loadError = false;
 
+// =========================================
+// 2. LOAD PAYOUT SCHEDULE
+// =========================================
+
 $sql = "
     SELECT
         p.id AS payout_id,
         p.cycle_id,
         p.slot_id,
         p.recipient_id,
-        p.amount AS payout_amount,
+
+        COALESCE(
+            (
+                SELECT cmp.status
+                FROM cycle_member_participation cmp
+                WHERE cmp.cycle_id = p.cycle_id
+                  AND cmp.member_id = p.recipient_id
+                LIMIT 1
+            ),
+            'unknown'
+        ) AS participation_status,
+
+        CASE
+            WHEN p.status = 'released' THEN p.amount
+            ELSE COALESCE(cs.expected_amount, 0)
+        END AS payout_amount,
+
         p.status AS payout_status,
         p.released_at,
 
@@ -51,8 +74,11 @@ $sql = "
 
         CASE
             WHEN COALESCE(cs.total_contributions, 0) > 0
-            AND cs.paid_contributions = cs.total_contributions
-            AND cs.collected_amount = p.amount
+             AND cs.paid_contributions = cs.total_contributions
+             AND cs.collected_amount = CASE
+                    WHEN p.status = 'released' THEN p.amount
+                    ELSE COALESCE(cs.expected_amount, 0)
+                 END
             THEN 1
             ELSE 0
         END AS contributions_complete
@@ -64,51 +90,78 @@ $sql = "
 
     INNER JOIN cycle_slots s
         ON p.slot_id = s.id
-        AND p.cycle_id = s.cycle_id
+       AND p.cycle_id = s.cycle_id
 
     INNER JOIN member_log m
         ON p.recipient_id = m.id
 
     LEFT JOIN (
         SELECT
-            cycle_id,
-            slot_id,
+            ct.cycle_id,
+            ct.slot_id,
 
             COUNT(*) AS total_contributions,
 
             SUM(
                 CASE
-                    WHEN status = 'paid' THEN 1
+                    WHEN ct.status = 'paid' THEN 1
                     ELSE 0
                 END
             ) AS paid_contributions,
 
             SUM(
                 CASE
-                    WHEN status = 'paid' THEN amount
+                    WHEN ct.status = 'paid' THEN ct.amount
                     ELSE 0
                 END
-            ) AS collected_amount
+            ) AS collected_amount,
 
-        FROM contribution
-        GROUP BY cycle_id, slot_id
+            SUM(ct.amount) AS expected_amount
+
+        FROM contribution ct
+
+        WHERE
+            ct.status = 'paid'
+
+            OR (
+                ct.status IN ('pending', 'overdue')
+
+                AND EXISTS (
+                    SELECT 1
+                    FROM cycle_member_participation cmp
+                    WHERE cmp.cycle_id = ct.cycle_id
+                      AND cmp.member_id = ct.member_id
+                      AND cmp.status = 'active'
+                )
+            )
+
+        GROUP BY
+            ct.cycle_id,
+            ct.slot_id
 
     ) cs
         ON cs.cycle_id = p.cycle_id
-        AND cs.slot_id = p.slot_id
+       AND cs.slot_id = p.slot_id
 
-  WHERE c.archived_at IS NULL
-AND EXISTS (
-    SELECT 1
-    FROM cycle_slots member_slots
-    WHERE member_slots.cycle_id = p.cycle_id
-      AND member_slots.member_id = ?
-)
+    WHERE c.archived_at IS NULL
+
+      AND EXISTS (
+          SELECT 1
+          FROM cycle_slots member_slots
+          WHERE member_slots.cycle_id = p.cycle_id
+            AND member_slots.member_id = ?
+      )
 
     ORDER BY
         s.scheduled_date ASC,
         s.slot_number ASC
 ";
+
+// =========================================
+// 3. EXECUTE QUERY
+// =========================================
+
+$stmt = null;
 
 try {
 
@@ -128,12 +181,19 @@ try {
 
     $payoutRows = $result->fetch_all(MYSQLI_ASSOC);
 
-    $stmt->close();
-
 } catch (Throwable $error) {
 
-    error_log($error->getMessage());
+    error_log(
+        "Member payout schedule error: " . $error->getMessage()
+    );
+
     $loadError = true;
+
+} finally {
+
+    if ($stmt instanceof mysqli_stmt) {
+        $stmt->close();
+    }
 }
 
 ?>
@@ -142,6 +202,7 @@ try {
 <html lang="en">
 
 <head>
+
     <meta charset="UTF-8">
 
     <meta
@@ -149,19 +210,26 @@ try {
         content="width=device-width, initial-scale=1.0"
     >
 
+    <link rel="stylesheet" href="../../admin/payouts/payouts.css">
+
     <link
         rel="stylesheet"
-        href="../../admin/payouts/payouts.css"
+        href="../dashboard_mem.css"
     >
-      <link rel="stylesheet" href="../dashboard_mem.css">
-      <script src="../function.js"></script>
+
+    <script src="../function.js"></script>
 
     <title>My Payout Schedule | PondoLink</title>
+
 </head>
 
 <body>
 
 <div class="dashboard-container">
+
+    <!-- =========================================
+         4. NAVIGATION
+    ========================================== -->
 
     <?php
     if (file_exists(__DIR__ . '/../navbar.php')) {
@@ -174,6 +242,7 @@ try {
         <aside class="sidebar">
 
             <ul class="menu">
+
                 <br><br><br>
 
                 <?php
@@ -185,6 +254,10 @@ try {
             </ul>
 
         </aside>
+
+        <!-- =========================================
+             5. MAIN CONTENT
+        ========================================== -->
 
         <main class="content">
 
@@ -212,22 +285,29 @@ try {
 
                 <?php else: ?>
 
+                    <!-- =========================================
+                         6. PAYOUT TABLE
+                    ========================================== -->
+
                     <div class="payout-table-container">
 
                         <table class="payout-table">
 
                             <thead>
+
                                 <tr>
+                                    <th>Action</th>
                                     <th>Cycle</th>
                                     <th>Slot</th>
                                     <th>Recipient</th>
+                                    <th>Participation</th>
                                     <th>Scheduled Date</th>
                                     <th>Payout Amount</th>
                                     <th>Collected</th>
                                     <th>Contributions</th>
                                     <th>Status</th>
-                                    <th>Released Date</th>
                                 </tr>
+
                             </thead>
 
                             <tbody>
@@ -235,6 +315,10 @@ try {
                                 <?php foreach ($payoutRows as $row): ?>
 
                                     <?php
+
+                                    // =========================================
+                                    // 7. PREPARE ROW DATA
+                                    // =========================================
 
                                     $scheduledDate = new DateTimeImmutable(
                                         $row['scheduled_date'],
@@ -255,7 +339,12 @@ try {
                                     $payoutAmount =
                                         (float) $row['payout_amount'];
 
-                                    // DISPLAY PAYOUT STATUS ONLY
+                                    $participationStatus =
+                                        $row['participation_status'];
+
+                                    // =========================================
+                                    // 8. DETERMINE PAYOUT STATUS
+                                    // =========================================
 
                                     if ($row['payout_status'] === 'released') {
 
@@ -286,9 +375,38 @@ try {
 
                                     }
 
+                                    // =========================================
+                                    // 9. PARTICIPATION BADGE
+                                    // =========================================
+
+                                    if ($participationStatus === 'active') {
+
+                                        $participationClass =
+                                            'participation-active';
+
+                                    } elseif ($participationStatus === 'suspended') {
+
+                                        $participationClass =
+                                            'participation-suspended';
+
+                                    } else {
+
+                                        $participationClass =
+                                            'participation-unknown';
+
+                                    }
+
                                     ?>
 
                                     <tr>
+
+                                        <!-- Action -->
+
+                                        <td>
+                                            <span>Not Available</span>
+                                        </td>
+
+                                        <!-- Cycle -->
 
                                         <td>
                                             <?= htmlspecialchars(
@@ -296,16 +414,15 @@ try {
                                                 ENT_QUOTES,
                                                 'UTF-8'
                                             ) ?>
-
-                                            <?php if (!empty($row['archived_at'])): ?>
-                                                <br>
-                                                <small>Archived Cycle</small>
-                                            <?php endif; ?>
                                         </td>
+
+                                        <!-- Slot -->
 
                                         <td>
                                             Slot <?= (int) $row['slot_number'] ?>
                                         </td>
+
+                                        <!-- Recipient -->
 
                                         <td>
                                             <?= htmlspecialchars(
@@ -315,38 +432,51 @@ try {
                                             ) ?>
                                         </td>
 
+                                        <!-- Participation -->
+
                                         <td>
-                                            <?= $scheduledDate->format(
-                                                "M d, Y - g:i A"
-                                            ) ?>
+
+                                            <span class="participation-badge <?= $participationClass ?>">
+
+                                                <?= htmlspecialchars(
+                                                    ucfirst($participationStatus),
+                                                    ENT_QUOTES,
+                                                    'UTF-8'
+                                                ) ?>
+
+                                            </span>
+
                                         </td>
 
+                                        <!-- Scheduled Date -->
+
                                         <td>
-                                            ₱<?= number_format(
-                                                $payoutAmount,
-                                                2
-                                            ) ?>
+                                            <?= $scheduledDate->format("M d, Y - g:i A") ?>
                                         </td>
 
-                                        <td>
-                                            ₱<?= number_format(
-                                                $collectedAmount,
-                                                2
-                                            ) ?>
+                                        <!-- Payout Amount -->
 
+                                        <td>
+                                            ₱<?= number_format($payoutAmount, 2) ?>
+                                        </td>
+
+                                        <!-- Collected Amount -->
+
+                                        <td>
+                                            ₱<?= number_format($collectedAmount, 2) ?>
                                             /
-
-                                            ₱<?= number_format(
-                                                $payoutAmount,
-                                                2
-                                            ) ?>
+                                            ₱<?= number_format($payoutAmount, 2) ?>
                                         </td>
+
+                                        <!-- Contributions -->
 
                                         <td>
                                             <?= $paidContributions ?>
                                             /
                                             <?= $totalContributions ?>
                                         </td>
+
+                                        <!-- Payout Status -->
 
                                         <td>
 
@@ -355,29 +485,14 @@ try {
                                                 ENT_QUOTES,
                                                 'UTF-8'
                                             ) ?>">
+
                                                 <?= htmlspecialchars(
                                                     $status,
                                                     ENT_QUOTES,
                                                     'UTF-8'
                                                 ) ?>
+
                                             </span>
-
-                                        </td>
-
-                                        <td>
-
-                                            <?php if (!empty($row['released_at'])): ?>
-
-                                                <?= date(
-                                                    "M d, Y - g:i A",
-                                                    strtotime($row['released_at'])
-                                                ) ?>
-
-                                            <?php else: ?>
-
-                                                <span>Not yet released</span>
-
-                                            <?php endif; ?>
 
                                         </td>
 

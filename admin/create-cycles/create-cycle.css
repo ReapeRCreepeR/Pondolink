@@ -286,7 +286,66 @@
     border: none;
     background-color: #73aeed;
 }
+.participant-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 15px 18px;
+    margin-bottom: 12px;
+    background: #fff8e6;
+    border: 1px solid #f0c36d;
+    border-left: 5px solid #e6a23c;
+    border-radius: 8px;
+}
 
+.summary-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: #805b16;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.summary-count {
+    font-size: 16px;
+    font-weight: 700;
+    color: #8a5a00;
+}
+#openMemberModalBtn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+
+    width: 20%;
+    padding: 13px 18px;
+
+    background: #2563eb;
+    color: #ffffff;
+
+    border: none;
+    border-radius: 8px;
+
+    font-size: 15px;
+    font-weight: 700;
+
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+#openMemberModalBtn:hover {
+    background: #1d4ed8;
+    transform: translateY(-1px);
+}
+
+#openMemberModalBtn:active {
+    transform: translateY(0);
+}
+
+#openMemberModalBtn:focus-visible {
+    outline: 3px solid #93c5fd;
+    outline-offset: 3px;
+}
 .group-box {
     width: 100%;
     box-sizing: border-box;
@@ -298,6 +357,8 @@
 :root {
     --sidebar-width: 220px; /* match your actual sidebar width */
 }
+
+
 
 /* Phone: sidebar hidden/collapsed */
 @media (max-width: 766px) {
