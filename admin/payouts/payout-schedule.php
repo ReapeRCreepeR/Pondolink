@@ -43,6 +43,8 @@ $sql = "
         p.recipient_id,
         p.status AS payout_status,
         p.released_at,
+        p.recipient_confirmation_status,
+        p.recipient_confirmed_at,
 
         -- Released payouts keep their frozen amount.
         -- Pending payouts use the live amount from the counting rules.
@@ -53,6 +55,7 @@ $sql = "
 
         c.name AS cycle_name,
         c.is_paused,
+        c.pause_reason,
 
         s.slot_number,
         s.scheduled_date,
@@ -160,8 +163,9 @@ try {
 
         $cycleCompletion[$cycleId]['payout_count']++;
 
-        if (
+                if (
             $row['payout_status'] !== 'released' ||
+            $row['recipient_confirmation_status'] !== 'confirmed' ||
             (int) $row['contributions_complete'] !== 1 ||
             (int) $row['is_paused'] === 1
         ) {
@@ -327,37 +331,51 @@ if ($participationStatus === 'active') {
                                         $cycleCompletion[$cycleId]['payout_count'] > 0;
 
                                     // Determine payout status.
-                                    if ($row['payout_status'] === 'released') {
+                                            if ($row['payout_status'] === 'released') {
 
-                                        $status = "Released";
-                                        $statusClass = "status-released";
+                                                if ($row['recipient_confirmation_status'] === 'confirmed') {
 
-                                    } elseif ((int) $row['is_paused'] === 1) {
+                                                    $status = "Recipient Confirmed";
+                                                    $statusClass = "status-released";
 
-                                        $status = "Cycle Paused";
-                                        $statusClass = "status-paused";
+                                                } elseif ($row['recipient_confirmation_status'] === 'not_received') {
 
-                                    } elseif (!$recipientIsActive) {
+                                                    $status = "Not Received";
+                                                    $statusClass = "status-paused";
 
-                                        $status = "Recipient Suspended";
-                                        $statusClass = "status-paused";
+                                                } else {
 
-                                    } elseif (!$dateHasArrived) {
+                                                    $status = "Awaiting Confirmation";
+                                                    $statusClass = "status-paused";
 
-                                        $status = "Scheduled";
-                                        $statusClass = "status-scheduled";
+                                                }
 
-                                    } elseif ((int) $row['contributions_complete'] === 1) {
+                                            } elseif ((int) $row['is_paused'] === 1) {
 
-                                        $status = "Ready for Payout";
-                                        $statusClass = "status-ready";
+                                                $status = "Cycle Paused";
+                                                $statusClass = "status-paused";
 
-                                    } else {
+                                            } elseif (!$recipientIsActive) {
 
-                                        $status = "Waiting for Contributions";
-                                        $statusClass = "status-waiting";
+                                                $status = "Recipient Suspended";
+                                                $statusClass = "status-paused";
 
-                                    }
+                                            } elseif (!$dateHasArrived) {
+
+                                                $status = "Scheduled";
+                                                $statusClass = "status-scheduled";
+
+                                            } elseif ((int) $row['contributions_complete'] === 1) {
+
+                                                $status = "Ready for Payout";
+                                                $statusClass = "status-ready";
+
+                                            } else {
+
+                                                $status = "Waiting for Contributions";
+                                                $statusClass = "status-waiting";
+
+                                            }
 
                                     ?>
 
@@ -426,9 +444,64 @@ if ($participationStatus === 'active') {
                                                     Review Payout
                                                 </a>
 
-                                            <?php elseif ($row['payout_status'] === 'released'): ?>
+                                           <?php elseif ($row['payout_status'] === 'released'): ?>
 
-                                                <span>Completed</span>
+    <?php if ($row['recipient_confirmation_status'] === 'confirmed'): ?>
+
+        <span>Confirmed</span>
+
+    <?php else: ?>
+
+        <span>
+            <?= $row['recipient_confirmation_status'] === 'not_received'
+                ? 'Not Received'
+                : 'Awaiting Response' ?>
+        </span>
+
+        <?php if (
+            (int) $row['is_paused'] === 1 &&
+            $row['pause_reason'] === 'awaiting_recipient_confirmation' &&
+            in_array(
+                $row['recipient_confirmation_status'],
+                ['pending', 'not_received'],
+                true
+            )
+        ): ?>
+
+            <form
+                action="resend-payout-confirmation.php"
+                method="POST"
+                onsubmit="return confirm('Send a new payout confirmation email to this recipient? The previous confirmation link will become invalid.');"
+            >
+
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="<?= htmlspecialchars(
+                        $_SESSION['payout_csrf_token'],
+                        ENT_QUOTES,
+                        'UTF-8'
+                    ) ?>"
+                >
+
+                <input
+                    type="hidden"
+                    name="payout_id"
+                    value="<?= (int) $row['payout_id'] ?>"
+                >
+
+                <button
+                    type="submit"
+                    class="review-payout-btn"
+                >
+                    Resend Confirmation
+                </button>
+
+            </form>
+
+        <?php endif; ?>
+
+    <?php endif; ?>
 
                                             <?php else: ?>
 

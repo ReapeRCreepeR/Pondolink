@@ -200,21 +200,33 @@ try {
 
     $stmt->close();
 
-    // Check whether an earlier payout is still pending.
+ 
+// Check whether an earlier payout is still unfinished.
+// An earlier payout is finished only when the recipient confirms receipt.
 
-    $orderSql = "
-        SELECT COUNT(*) AS earlier_pending
+$orderSql = "
+    SELECT COUNT(*) AS earlier_pending
 
-        FROM payout p
+    FROM payout p
 
-        INNER JOIN cycle_slots s
-            ON s.id = p.slot_id
-            AND s.cycle_id = p.cycle_id
+    INNER JOIN cycle_slots s
+        ON s.id = p.slot_id
+        AND s.cycle_id = p.cycle_id
 
-        WHERE p.cycle_id = ?
-          AND p.status = 'pending'
-          AND s.slot_number < ?
-    ";
+    WHERE p.cycle_id = ?
+      AND s.slot_number < ?
+      AND (
+          p.status = 'pending'
+          OR (
+              p.status = 'released'
+              AND COALESCE(
+                  p.recipient_confirmation_status,
+                  'not_requested'
+              ) <> 'confirmed'
+          )
+      )
+";
+
 
     $stmt = $conn->prepare($orderSql);
 
@@ -285,9 +297,9 @@ try {
 
         $eligibilityMessage = "This recipient has already received a payout in this cycle.";
 
-    } elseif ($earlierPending > 0) {
+    }elseif ($earlierPending > 0) {
 
-        $eligibilityMessage = "An earlier payout must be released first.";
+    $eligibilityMessage = "An earlier payout must be released and confirmed by its recipient before this payout can proceed.";
 
     } elseif ($scheduledDate > $now) {
 

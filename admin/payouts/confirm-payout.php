@@ -5,6 +5,7 @@ session_start();
 date_default_timezone_set("Asia/Manila");
 
 require_once __DIR__ . "/../db.php";
+require_once __DIR__ . "/../../includes/mail-config.php";
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
@@ -52,6 +53,47 @@ $failureMessage = "Unable to confirm payout. Please try again.";
 try {
 
     $conn->query("SET time_zone = '+08:00'");
+
+// BUILD AND VALIDATE RESPONSE URL BEFORE RELEASING PAYOUT
+
+$host = $_SERVER['HTTP_HOST'] ?? '';
+
+$parsedHost = parse_url('https://' . $host, PHP_URL_HOST);
+
+if (
+    !$parsedHost ||
+    !filter_var($parsedHost, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+) {
+    throw new RuntimeException("Invalid request hostname.");
+}
+
+$forwardedProto = $_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '';
+
+if ($forwardedProto !== '') {
+    $scheme = strtolower(trim(explode(',', $forwardedProto)[0]));
+} else {
+    $scheme = (
+        !empty($_SERVER['HTTPS']) &&
+        $_SERVER['HTTPS'] !== 'off'
+    ) ? 'https' : 'http';
+}
+
+if (!in_array($scheme, ['http', 'https'], true)) {
+    $scheme = 'https';
+}
+
+$scriptDirectory = str_replace(
+    '\\',
+    '/',
+    dirname($_SERVER['SCRIPT_NAME'])
+);
+
+$scriptDirectory = rtrim($scriptDirectory, '/');
+
+$responseEndpoint = $scheme . '://' . $parsedHost .
+    $scriptDirectory . '/payout-response.php';
+
+
 
     // 3. START TRANSACTION
 
@@ -253,7 +295,7 @@ try {
         throw new Exception("Recipient already received a payout.");
     }
 
-    // 10. ENFORCE PAYOUT ORDER
+    // 10. ENFORCE PAYOUT ORDER AND RECIPIENT CONFIRMATION
 
     $previousStmt = $conn->prepare("
         SELECT p.id
@@ -265,7 +307,10 @@ try {
 
         WHERE p.cycle_id = ?
           AND s.slot_number < ?
-          AND COALESCE(p.status, 'pending') <> 'released'
+          AND (
+              COALESCE(p.status, 'pending') <> 'released'
+              OR p.recipient_confirmation_status <> 'confirmed'
+          )
 
         ORDER BY s.slot_number ASC
         LIMIT 1
@@ -280,8 +325,8 @@ try {
     $previousStmt->close();
 
     if ($previousPayout) {
-        $failureMessage = "The previous slot payout must be released first.";
-        throw new Exception("Previous payout has not been released.");
+        $failureMessage = "The previous recipient must confirm receiving their payout before the next payout can proceed.";
+        throw new Exception("Previous payout recipient has not confirmed.");
     }
 
     // 11. CHECK SCHEDULED DATE
@@ -301,10 +346,6 @@ try {
     }
 
     // 12. LOCK AND VERIFY ALL CONTRIBUTIONS
-
-    // Skipped contributions are excluded.
-    // Every non-skipped contribution must be paid.
-    // Every non-skipped contribution must have the correct amount.
 
     $contributionStmt = $conn->prepare("
         SELECT
@@ -337,15 +378,11 @@ try {
 
     while ($row = $contributionResult->fetch_assoc()) {
 
-        // Skip contributions that were officially skipped.
-
         if ($row['status'] === 'skipped') {
             continue;
         }
 
         $requiredContributions++;
-
-        // Validate individual contribution amount.
 
         $rowAmountCents = (int) round(
             (float) $row['amount'] * 100
@@ -354,8 +391,6 @@ try {
         if ($rowAmountCents !== $expectedContributionCents) {
             $invalidAmountCount++;
         }
-
-        // Only paid contributions count as collected.
 
         if ($row['status'] === 'paid') {
 
@@ -401,15 +436,53 @@ try {
         throw new Exception("Collected amount verification failed.");
     }
 
-    // 14. RELEASE PAYOUT
+    // 14. GET RECIPIENT EMAIL
+
+    $memberStmt = $conn->prepare("
+        SELECT fullname, email
+        FROM member_log
+        WHERE id = ?
+        LIMIT 1
+        FOR UPDATE
+    ");
+
+    $memberStmt->bind_param("i", $recipient_id);
+    $memberStmt->execute();
+
+    $member = $memberStmt->get_result()->fetch_assoc();
+
+    $memberStmt->close();
+
+    if (
+        !$member ||
+        !filter_var($member['email'], FILTER_VALIDATE_EMAIL)
+    ) {
+        $failureMessage = "The recipient's email address is missing or invalid. Payout was not released.";
+        throw new Exception("Recipient email unavailable.");
+    }
+
+    $recipientName = $member['fullname'];
+    $recipientEmail = $member['email'];
+
+    // 15. GENERATE SECURE CONFIRMATION TOKEN
+
+    $plainToken = bin2hex(random_bytes(32));
+    $tokenHash = hash('sha256', $plainToken);
+
+    $expiresAt = $confirmedAt->modify('+24 hours')
+        ->format("Y-m-d H:i:s");
 
     $releasedAt = $confirmedAt->format("Y-m-d H:i:s");
+
+    // 16. RELEASE PAYOUT AND REQUIRE RECIPIENT CONFIRMATION
 
     $releaseStmt = $conn->prepare("
         UPDATE payout
 
         SET status = 'released',
-            released_at = ?
+            released_at = ?,
+            recipient_confirmation_status = 'pending',
+            recipient_confirmed_at = NULL
 
         WHERE id = ?
           AND cycle_id = ?
@@ -426,21 +499,107 @@ try {
     $releaseStmt->execute();
 
     if ($releaseStmt->affected_rows !== 1) {
-
         $releaseStmt->close();
 
         $failureMessage = "Unable to release payout. Please try again.";
-
         throw new Exception("Payout release update failed.");
     }
 
     $releaseStmt->close();
 
-    // 15. CREATE PAYDAY NOTIFICATION FOR RECIPIENT ONLY
+    // 17. SAVE CONFIRMATION ATTEMPT
+
+    $attemptStmt = $conn->prepare("
+        INSERT INTO payout_confirmation_attempts (
+            payout_id,
+            token_hash,
+            expires_at
+        )
+        VALUES (?, ?, ?)
+    ");
+
+    $attemptStmt->bind_param(
+        "iss",
+        $payout_id,
+        $tokenHash,
+        $expiresAt
+    );
+
+    $attemptStmt->execute();
+    $attemptStmt->close();
+
+    // 18. PAUSE CYCLE UNTIL RECIPIENT RESPONDS
+
+    $pauseStmt = $conn->prepare("
+        UPDATE cycles
+
+        SET is_paused = 1,
+            paused_slot_id = ?,
+            paused_at = ?,
+            pause_reason = 'awaiting_recipient_confirmation'
+
+        WHERE id = ?
+          AND group_id = ?
+          AND is_paused = 0
+    ");
+
+    $pauseStmt->bind_param(
+        "isii",
+        $slot_id,
+        $releasedAt,
+        $cycle_id,
+        $admin_id
+    );
+
+    $pauseStmt->execute();
+
+    if ($pauseStmt->affected_rows !== 1) {
+        $pauseStmt->close();
+
+        $failureMessage = "Unable to pause the cycle for recipient confirmation.";
+        throw new Exception("Cycle pause failed.");
+    }
+
+    $pauseStmt->close();
+
+    // 19. RECORD PAUSE HISTORY
+
+    $historyStmt = $conn->prepare("
+        INSERT INTO cycle_pause_history (
+            cycle_id,
+            slot_id,
+            deadline_at,
+            paused_at,
+            delay_seconds,
+            pause_reason
+        )
+
+        VALUES (
+            ?,
+            ?,
+            ?,
+            ?,
+            0,
+            'awaiting_recipient_confirmation'
+        )
+    ");
+
+    $historyStmt->bind_param(
+        "iiss",
+        $cycle_id,
+        $slot_id,
+        $expiresAt,
+        $releasedAt
+    );
+
+    $historyStmt->execute();
+    $historyStmt->close();
+
+    // 20. CREATE PAYDAY NOTIFICATION
 
     $title = "It's your payday!";
 
-    $message = "Your paluwagan payout has been released. Check your payout details.";
+    $message = "Your paluwagan payout has been released. Please confirm whether you received the money through your email.";
 
     $notificationStmt = $conn->prepare("
         INSERT INTO notifications (
@@ -464,10 +623,9 @@ try {
     );
 
     $notificationStmt->execute();
-
     $notificationStmt->close();
 
-    // 16. ADJUST FUTURE PAYOUT SCHEDULES FOR 5-MINUTE CYCLES
+    // 21. ADJUST FUTURE PAYOUT SCHEDULES FOR 5-MINUTE CYCLES
 
     if ($cycle['frequency'] === '5_minutes') {
 
@@ -497,29 +655,134 @@ try {
         );
 
         $adjustStmt->execute();
-
         $adjustStmt->close();
     }
 
-    // 17. COMMIT ALL CHANGES
+    // 22. COMMIT DATABASE CHANGES
 
     $conn->commit();
 
     $transactionStarted = false;
 
-    $_SESSION['payout_message'] = "Payout successfully marked as released.";
+// 23. BUILD CURRENT PUBLIC RESPONSE URL
+
+    $yesUrl = $responseEndpoint .
+        '?token=' . urlencode($plainToken) .
+        '&response=yes';
+
+    $noUrl = $responseEndpoint .
+        '?token=' . urlencode($plainToken) .
+        '&response=no';
+
+    // 24. SEND RECIPIENT CONFIRMATION EMAIL
+
+    $emailSent = false;
+
+    try {
+
+        $mail = createPondoLinkMailer();
+
+        $mail->addAddress($recipientEmail, $recipientName);
+
+        $safeName = htmlspecialchars(
+            $recipientName,
+            ENT_QUOTES,
+            'UTF-8'
+        );
+
+        $safeAmount = number_format(
+            (float) $payout['payout_amount'],
+            2
+        );
+
+        $mail->Subject = "PondoLink - Please Confirm Your Payout";
+
+        $mail->Body = "
+            <div style='font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#333;'>
+                <h2 style='color:#2563eb;'>PondoLink Payout Confirmation</h2>
+
+                <p>Hello {$safeName},</p>
+
+                <p>
+                    The admin has marked your paluwagan payout as released.
+                </p>
+
+                <p>
+                    <strong>Payout amount:</strong>
+                    &#8369;{$safeAmount}
+                </p>
+
+                <p>
+                    Please confirm whether you truly received the money.
+                </p>
+
+                <div style='margin:30px 0;text-align:center;'>
+                   <a href='{$yesUrl}'
+   style='display:inline-block;
+          background:#2563eb;
+          color:#ffffff;
+          padding:14px 24px;
+          text-decoration:none;
+          border-radius:7px;
+          font-weight:bold;'>
+    PROCEED TO CONFIRMATION PAGE
+</a>
+                </div>
+
+                <p>
+                    These links expire after 24 hours. If you do not respond,
+                    the cycle will remain paused.
+                </p>
+
+                <p>
+                    If you did not expect this email, please contact your
+                    paluwagan administrator.
+                </p>
+
+                <hr>
+
+                <p style='font-size:12px;color:#777;'>
+                    This is an automated message from PondoLink.
+                </p>
+            </div>
+        ";
+
+        $mail->AltBody =
+            "Hello {$recipientName},\n\n" .
+            "Your payout of PHP {$safeAmount} has been marked as released.\n\n" .
+            "Confirm that you received it:\n" .
+            "YES: {$yesUrl}\n" .
+            "NO: {$noUrl}\n\n" .
+            "The links expire after 24 hours. The cycle remains paused until confirmation.";
+
+        $mail->send();
+
+        $emailSent = true;
+
+    } catch (Throwable $mailError) {
+
+        error_log(
+            "Payout confirmation email error for payout {$payout_id}: " .
+            $mailError->getMessage()
+        );
+    }
+
+    if ($emailSent) {
+        $_SESSION['payout_message'] =
+            "Payout released. Confirmation email sent to the recipient. The cycle is now paused until they respond.";
+    } else {
+        $_SESSION['payout_message'] =
+            "Payout released and cycle paused, but the confirmation email could not be sent. Please resend the confirmation email.";
+    }
 
     header("Location: payout-schedule.php");
     exit;
 
 } catch (Throwable $error) {
 
-    // ROLLBACK ALL CHANGES IF ANY VALIDATION OR QUERY FAILS.
-
     if ($transactionStarted) {
 
         try {
-
             $conn->rollback();
 
         } catch (Throwable $rollbackError) {
@@ -528,7 +791,6 @@ try {
                 "Payout rollback error: " .
                 $rollbackError->getMessage()
             );
-
         }
     }
 
