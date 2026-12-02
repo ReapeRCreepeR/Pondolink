@@ -1,8 +1,41 @@
+# Composer dependencies
 /vendor/
+
+# Environment files
 .env
+.env.*
+!.env.example
+
+# Logs
 *.log
+/logs/
 
+# Private uploads
 /uploads/
-/paluwagan (2).sql/
 
-        
+# Database backups
+*.sql
+*.sql.gz
+*.dump
+
+# Temporary and backup files
+*.tmp
+*.temp
+*.bak
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# IDE and operating system files
+.idea/
+.DS_Store
+Thumbs.db
+
+# Private member payment receipts
+/uploads-con/
+
+# Private admin identification documents
+/superAdmin/uploads/
