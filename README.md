@@ -99,7 +99,7 @@ Follow these steps to run PondoLink locally.
 ### 1. Clone the Repository
 
 ```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
+git clone https://github.com/ReapeRCreepeR/Pondolink.git
 ```
 
 ### 2. Move the Project
