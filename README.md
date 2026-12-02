@@ -24,6 +24,10 @@ The system provides separate interfaces for administrators and members, allowing
 | Dependency Management | Composer |
 | Code Editor | Visual Studio Code |
 
+## Local Development Only
+
+This project is currently available for local installation and testing. It has not been deployed to a public hosting environment due to hosting and infrastructure budget limitations.
+
 ## Main Features
 
 ### Administrator Features
